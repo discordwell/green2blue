@@ -13,7 +13,7 @@ from collections import defaultdict
 from dataclasses import replace
 from pathlib import PurePosixPath
 
-from green2blue.converter.phone import normalize_phone
+from green2blue.converter.phone import is_alphanumeric_sender, normalize_address
 from green2blue.converter.timestamp import unix_ms_to_ios_ns, unix_s_to_ios_ns
 from green2blue.exceptions import PhoneNormalizationError
 from green2blue.models import (
@@ -158,17 +158,22 @@ def convert_messages(
             elif isinstance(msg, AndroidMMS):
                 ios_msg = _convert_mms(msg, country, service)
             else:
-                logger.warning("Unknown message type: %s", type(msg).__name__)
+                warning = f"Unsupported message type: {type(msg).__name__}"
+                logger.warning("%s", warning)
+                result.warnings.append(warning)
                 result.skipped_count += 1
+                result.unsupported_count += 1
                 continue
         except PhoneNormalizationError as e:
-            logger.warning("Skipping message due to phone normalization error: %s", e)
+            logger.warning("Skipping message due to invalid address: %s", e)
             result.warnings.append(str(e))
             result.skipped_count += 1
+            result.invalid_address_count += 1
             continue
 
         if ios_msg is None:
             result.skipped_count += 1
+            result.unsupported_count += 1
             continue
 
         # Apply CloudKit metadata strategy
@@ -180,6 +185,7 @@ def convert_messages(
             content_hash = message_content_hash(ios_msg)
             if content_hash in seen_hashes:
                 result.skipped_count += 1
+                result.duplicate_count += 1
                 continue
             seen_hashes.add(content_hash)
 
@@ -187,22 +193,28 @@ def convert_messages(
 
         # Track the handle
         handle_id = ios_msg.handle_id
+        handle_is_alpha = is_alphanumeric_sender(handle_id) if handle_id else False
+        if handle_is_alpha:
+            result.alphanumeric_sender_count += 1
         handle_key = (handle_id, service)
         if handle_id and handle_key not in handles_by_id:
             handles_by_id[handle_key] = iOSHandle(
                 id=handle_id,
-                country=country.lower(),
+                country="" if handle_is_alpha else country.lower(),
                 service=service,
+                uncanonicalized_id=handle_id if handle_is_alpha else None,
             )
 
         # Track group member handles too
         for member in ios_msg.group_members:
             member_key = (member, service)
             if member_key not in handles_by_id:
+                member_is_alpha = is_alphanumeric_sender(member)
                 handles_by_id[member_key] = iOSHandle(
                     id=member,
-                    country=country.lower(),
+                    country="" if member_is_alpha else country.lower(),
                     service=service,
+                    uncanonicalized_id=member if member_is_alpha else None,
                 )
 
         # Determine conversation key
@@ -262,7 +274,7 @@ def _apply_ck_strategy_to_chat(chat: iOSChat, strategy: CKStrategy) -> iOSChat:
 
 def _convert_sms(sms: AndroidSMS, country: str, service: str = "SMS") -> iOSMessage | None:
     """Convert a single Android SMS to an iOS message."""
-    phone = normalize_phone(sms.address, country)
+    handle_id = normalize_address(sms.address, country)
     is_from_me = sms.type in SMS_OUTGOING_TYPES  # only INBOX (1) is received
     is_sent = is_from_me
 
@@ -280,7 +292,7 @@ def _convert_sms(sms: AndroidSMS, country: str, service: str = "SMS") -> iOSMess
     return iOSMessage(
         guid=msg_guid,
         text=sms.body,
-        handle_id=phone,
+        handle_id=handle_id,
         date=date_ns,
         date_read=date_read_ns,
         date_delivered=date_delivered_ns,
@@ -289,7 +301,7 @@ def _convert_sms(sms: AndroidSMS, country: str, service: str = "SMS") -> iOSMess
         is_read=False if is_from_me else bool(sms.read),
         is_delivered=not (is_from_me and service == "SMS"),
         service=service,
-        chat_identifier=phone,
+        chat_identifier=handle_id,
     )
 
 
@@ -304,7 +316,7 @@ def _convert_mms(mms: AndroidMMS, country: str, service: str = "SMS") -> iOSMess
 
     for addr in mms.addresses:
         try:
-            normalized = normalize_phone(addr.address, country)
+            normalized = normalize_address(addr.address, country)
         except PhoneNormalizationError:
             logger.warning("Cannot normalize MMS address %r, skipping", addr.address)
             continue
@@ -325,7 +337,7 @@ def _convert_mms(mms: AndroidMMS, country: str, service: str = "SMS") -> iOSMess
         handle_phone = sender or (recipients[0] if recipients else "")
 
     if not handle_phone:
-        logger.warning("MMS has no usable phone numbers, skipping")
+        logger.warning("MMS has no usable sender/recipient addresses, skipping")
         return None
 
     # Determine if this is a group chat

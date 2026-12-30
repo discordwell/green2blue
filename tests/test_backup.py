@@ -336,3 +336,32 @@ class TestSmartAutoSelect:
         (root / "NEW-INJ.restore_checkpoint_20260228_000000_000000").mkdir()
         backup = find_backup(backup_root=root)
         assert backup.udid == "NEW-INJ"
+
+
+class TestWindowsBackupDir:
+    def test_prefers_apple_devices_when_legacy_dir_empty(self, tmp_dir, monkeypatch):
+        from green2blue.ios import backup as backup_mod
+
+        apple_devices = tmp_dir / "Apple" / "MobileSync" / "Backup"
+        apple_devices.mkdir(parents=True)
+        legacy_itunes = tmp_dir / "AppData" / "Roaming" / "Apple Computer" / "MobileSync" / "Backup"
+        legacy_itunes.mkdir(parents=True)
+
+        monkeypatch.setattr(backup_mod.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(backup_mod.Path, "home", classmethod(lambda cls: tmp_dir))
+
+        assert backup_mod.get_backup_dir() == apple_devices
+
+    def test_keeps_nonempty_legacy_itunes_dir(self, tmp_dir, monkeypatch):
+        from green2blue.ios import backup as backup_mod
+
+        apple_devices = tmp_dir / "Apple" / "MobileSync" / "Backup"
+        apple_devices.mkdir(parents=True)
+        legacy_itunes = tmp_dir / "AppData" / "Roaming" / "Apple Computer" / "MobileSync" / "Backup"
+        legacy_itunes.mkdir(parents=True)
+        (legacy_itunes / "OLD-BACKUP").mkdir()
+
+        monkeypatch.setattr(backup_mod.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(backup_mod.Path, "home", classmethod(lambda cls: tmp_dir))
+
+        assert backup_mod.get_backup_dir() == legacy_itunes

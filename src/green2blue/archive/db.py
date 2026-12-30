@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO
 
+from green2blue.converter.phone import is_alphanumeric_sender
+
 
 @dataclass(frozen=True)
 class ArchiveSummary:
@@ -750,6 +752,8 @@ class CanonicalArchive:
 def detect_address_kind(address: str) -> str:
     if "@" in address:
         return "email"
+    if is_alphanumeric_sender(address):
+        return "opaque"
     if any(ch.isdigit() for ch in address):
         return "phone"
     return "opaque"

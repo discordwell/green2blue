@@ -275,7 +275,7 @@ This is useful for re-preparing a backup that was injected with a different CK s
 
 ### Overview
 
-The `device` module (`ios/device.py`) enables direct USB backup/restore operations via pymobiledevice3, eliminating the need for Finder/iTunes. This is an optional dependency (`pip install green2blue[device]`).
+The `device` module (`ios/device.py`) enables direct USB backup/restore operations via pymobiledevice3, eliminating the need for Finder, Apple Devices, or iTunes. This is an optional dependency (`pip install green2blue[device]`).
 
 ### Synthetic Backup Format (Manifest.mbdb)
 

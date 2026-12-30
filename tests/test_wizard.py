@@ -837,3 +837,33 @@ class TestCountryDetection:
         """Non-US numbers should trigger a country prompt in the wizard."""
         zip_path = _create_non_us_export_zip(tmp_dir)
         assert _us_numbers_pass(zip_path) is False
+
+    def test_alphanumeric_senders_do_not_bias_country_detection(self, tmp_dir):
+        """Alphanumeric sender IDs should be ignored when detecting country."""
+        zip_path = tmp_dir / "indian_mixed_export.zip"
+        records = [
+            {
+                "address": sender,
+                "body": "Alert",
+                "date": str(1700000000000 + i * 1000),
+                "type": "1",
+                "read": "1",
+            }
+            for i, sender in enumerate(
+                ["AD-AXISBK-S", "AX-IDFCFB-S", "JE-JioPay-S", "Google", "JX-Aramex-S"] * 4
+            )
+        ] + [
+            {
+                "address": f"+9198765432{10 + i}",
+                "body": "Hi",
+                "date": str(1700000100000 + i * 1000),
+                "type": "1",
+                "read": "1",
+            }
+            for i in range(10)
+        ]
+        content = "\n".join(json.dumps(r) for r in records) + "\n"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.writestr("messages.ndjson", content)
+
+        assert _detect_country(zip_path) == "IN"
