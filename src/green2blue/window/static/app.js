@@ -185,7 +185,7 @@ function ways() {
 function foundExports() {
   const file = chosen.export;
   if (file) return `<div class="box"><p><strong>${text(file.name)}</strong></p>
-    <p>${contents(file.account)} ${between(file.first, file.last)}, in ${some(file.account.chats, "conversation")}.</p></div>${unanswered(file.unanswered)}`;
+    <p>${contents(file.account)} ${between(file.first, file.last)}, in ${some(file.account.chats, "conversation")}.</p></div>${keptBack(file.unanswered)}`;
   if (busy) return `<p class="wait" role="status">Reading the file</p>`;
   if (chosen.locked) {
     const locked = world.exports.find((e) => e.path === chosen.file) ?? world.exports[0];
@@ -199,7 +199,7 @@ function foundExports() {
     <div><button class="${i ? "second" : "go"}" data-act="look:${i}">Use this file</button></div></div>`).join("") + `<p>${choose}</p>`;
 }
 
-function unanswered(u) {
+function keptBack(u) {
   if (!u) return "";
   return `<div class="box warn"><p><strong>Some of your own messages are probably missing.</strong></p>
     <p>${number(u.received)} chat messages came in ${u.since ? `after ${month(u.since)}` : "altogether"}, but none from you is in the file. Newer versions of Google Messages do not give them to other apps. Your ordinary texts are there.</p></div>`;
