@@ -185,7 +185,7 @@ function ways() {
 function foundExports() {
   const file = chosen.export;
   if (file) return `<div class="box"><p><strong>${text(file.name)}</strong></p>
-    <p>${contents(file.account)} ${between(file.first, file.last)}, in ${some(file.account.chats, "conversation")}.</p></div>`;
+    <p>${contents(file.account)} ${between(file.first, file.last)}, in ${some(file.account.chats, "conversation")}.</p></div>${unanswered(file.unanswered)}`;
   if (busy) return `<p class="wait" role="status">Reading the file</p>`;
   if (chosen.locked) {
     const locked = world.exports.find((e) => e.path === chosen.file) ?? world.exports[0];
@@ -197,6 +197,12 @@ function foundExports() {
   if (!world.exports.length) return `<div class="box"><p class="wait" role="status">Waiting for the file in Downloads or on the desktop</p>${choose}</div>`;
   return world.exports.slice(0, 3).map((e, i) => `<div class="box"><p>Found: <strong>${text(e.name)}</strong><br><span class="quiet">${e.size ? `${size(e.size)}, ` : ""}${text(e.folder)}, ${when(e.modified)}</span></p>
     <div><button class="${i ? "second" : "go"}" data-act="look:${i}">Use this file</button></div></div>`).join("") + `<p>${choose}</p>`;
+}
+
+function unanswered(u) {
+  if (!u) return "";
+  return `<div class="box warn"><p><strong>Some of your own messages are probably missing.</strong></p>
+    <p>${number(u.received)} chat messages came in ${u.since ? `after ${month(u.since)}` : "altogether"}, but none from you is in the file. Newer versions of Google Messages do not give them to other apps. Your ordinary texts are there.</p></div>`;
 }
 
 function foundBackup() {

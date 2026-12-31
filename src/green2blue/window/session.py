@@ -125,6 +125,7 @@ class Session:
             "first": seen.first,
             "last": seen.last,
             "chats": [chat.__dict__ for chat in seen.chats],
+            "unanswered": seen.unanswered and seen.unanswered.__dict__,
         }
 
     def add_export(self, path: Path) -> dict[str, object]:

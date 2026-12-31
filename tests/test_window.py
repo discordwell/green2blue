@@ -12,6 +12,7 @@ import pytest
 
 from green2blue.ios.backup import get_backup_dirs
 from green2blue.testing.sample import make_android_export, make_iphone_backup
+from green2blue.window.preview import preview
 from green2blue.window.server import WindowServer
 from green2blue.window.session import Places, Session
 
@@ -139,3 +140,28 @@ def test_windows_backups_of_both_programs_are_found(monkeypatch, tmp_path):
     for folder in get_backup_dirs():
         make_iphone_backup(folder, messages=1, other_files=1)
     assert len(Session(Places.of_this_computer()).state()["backups"]) == 2
+
+
+@pytest.mark.parametrize(("answers", "missing"), [(0, True), (30, False)])
+def test_own_chat_messages_that_google_keeps_back_are_noticed(tmp_path, answers, missing):
+    def chat(day, person, *, sent=False):
+        me, other = "+12025550100", f"+1202555010{person}"
+        return {
+            "date": str(1782000000 + day * 86400),
+            "msg_box": "2" if sent else "1",
+            "m_type": "128" if sent else "132",
+            "tr_id": "proto:CgA=",
+            "thread_id": str(person),
+            "__sender_address": {"address": me if sent else other, "type": "137"},
+            "__recipient_addresses": [{"address": other if sent else me, "type": "151"}],
+            "__parts": [{"ct": "text/plain", "text": f"{day}"}],
+        }
+
+    lines = [chat(0, 1, sent=True), *(chat(1 + n, 1 + n % 2) for n in range(30))]
+    lines += [chat(1 + n, 1, sent=True) for n in range(answers)]
+    (tmp_path / "messages.ndjson").write_text("\n".join(map(json.dumps, lines)))
+
+    unanswered = preview(tmp_path).unanswered
+    assert (unanswered is not None) == missing
+    if missing:
+        assert (unanswered.since, unanswered.received) == (1782000000, 30)
