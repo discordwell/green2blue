@@ -41,7 +41,7 @@ green2blue converts Android SMS/MMS exports into iOS Messages database format an
 - **mbdb.py** — Manifest.mbdb binary format (version 2.4) for synthetic/partial backups. MbdbRecord serialization, SyntheticBackup builder with auto-generated plists and keybag.
 
 ### Top-level
-- **pipeline.py** — Orchestrates full flow: find backup → safety copy → parse → convert → inject → copy attachments → update manifest → verify.
+- **pipeline.py** — Orchestrates full flow: find backup → parse → convert → copy the files that will change (`ios/undo.py`) → inject → copy attachments → update manifest → verify → write back.
 - **verify.py** — Post-injection checks: SQLite integrity, foreign key consistency, join table consistency, attachment files exist, `chat_service` index consistency, and Manifest.db entry/digest. Each check wraps its sqlite connection in `contextlib.closing` so handles are released even on the error path.
 - **cli.py** — argparse CLI with subcommands: `inject`, `list-backups`, `inspect`, `review`, `archive`, `corpus`, `verify`, `diagnose`, `prepare-sync`, `device`, `wizard`, `quickstart`. Smart no-args behavior: launches wizard on TTY, suggests `inject` for bare .zip args. Inject args split into "Common options" and "Advanced options" groups. Interactive backup confirmation on inject (skip with `--yes`/`-y`, `--backup`, or non-TTY stdin).
 - **wizard.py** — Interactive guided flow for non-technical users. Steps: welcome → ZIP drag-and-drop → inspect → optional browser review checkpoint → country detection → backup selection → encryption handling → confirm → inject → next steps. Auto-detects country from phone number pre-scan.
@@ -171,7 +171,7 @@ User password
 4. Decrypt Manifest.db → temp file (using ManifestKey)
 5. Read sms.db's EncryptionKey + ProtectionClass from Manifest.db
 6. Decrypt sms.db → temp file
-7. Create safety copy of entire backup
+7. Copy the files that will change, for the undo
 8. Inject messages into temp sms.db (identical to unencrypted path)
 9. Copy+encrypt attachments (each gets a fresh random per-file key)
 10. Update Manifest.db entries (sms.db size, attachment entries with encryption keys)
@@ -334,9 +334,12 @@ pymobiledevice3 is imported inside functions, not at module level. This keeps th
 
 ## Distribution
 
-### Standalone Binaries
-PyInstaller spec (`green2blue.spec`) produces single-file executables for macOS (arm64/x86_64) and Windows (x86_64). Bundled with `cryptography` for encrypted backup support. GitHub Actions `release.yml` builds on tag push and attaches binaries to GitHub Releases.
+### The two downloads
+`green2blue.spec` (PyInstaller) builds one folder with Python and all parts. The Mac gets it as `green2blue.app` for both processor types in a `.dmg`, Windows as an Inno Setup installer for one user (`installer/windows.iss`). One folder and not one file, because a one-file program unpacks itself at each start, which virus scanners distrust.
 
-### Platform Installers
-- `scripts/install.command` (macOS) — Double-clickable Finder script. Installs Python via Homebrew if needed, creates venv, installs green2blue, creates Desktop launcher, launches wizard.
-- `scripts/install.bat` (Windows) — Double-clickable batch script. Checks for Python, creates venv, installs, launches wizard.
+- `desktop.py` is the start of the downloaded program. Without arguments it opens the window, with arguments it is the command line. A Windows program without a console has no `sys.stdout`, so it puts something in its place. The log is `green2blue.log` in the app-state directory.
+- `window/shell.py` shows the local page: pywebview on a Mac, Edge with `--app` on Windows, the default browser when that fails. Edge gets a profile of its own. Otherwise it hands the page to an Edge that is already open, and nobody can tell when the window is closed.
+- `cryptography` stays at 48.0.1 in the Mac build. Newer versions do not run on Intel Macs.
+- `.github/workflows/release.yml` builds both on a tag. Each finished download has to pass `--self-test`, the Mac one on an Apple and on an Intel processor. It also photographs the open window. Started by hand it publishes nothing. `installer/release-notes.md` is the text of the release.
+- `installer/make_icons.py` draws both icon files from `installer/icon.svg`.
+- Signing is prepared and starts when the secrets exist, see `docs/SIGNING.md`.
