@@ -31,6 +31,10 @@ Open Messages. The conversations stand in the order 1 to 12, and 13 is at the bo
 
 Then sign in to iCloud, turn on Messages in iCloud, wait five minutes and look again. Everything should still be there.
 
+## Once more, for reactions
+
+green2blue leaves reactions as text, because nobody has seen yet what an iPhone does with a real one in a text conversation. To find out, start from a new backup and use the terminal for this one step: `green2blue inject ~/Downloads/phone-test.zip --reactions tapback`. Restore and look at conversation 11. If the heart sits on the message, the default can change (`DEFAULT_REACTIONS` in `converter/reactions.py`).
+
 ## Write down
 
 - iOS version, and macOS or Windows version
