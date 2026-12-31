@@ -40,6 +40,21 @@ class MissingNDJSONError(ExportError):
     )
 
 
+class PassphraseNeededError(ExportError):
+    """The Android app encrypted the export, and no passphrase was given."""
+
+    hint = "Enter the passphrase that was chosen in the export app on the Android phone."
+
+
+class WrongPassphraseError(ExportError):
+    """The passphrase does not open the encrypted export."""
+
+    hint = (
+        "It is the passphrase that was chosen in the export app on the Android phone, "
+        "not the password of the iPhone backup."
+    )
+
+
 class ParseError(Green2BlueError):
     """A line in the NDJSON file could not be parsed."""
 

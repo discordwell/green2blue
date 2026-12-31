@@ -19,6 +19,7 @@ from typing import IO
 from urllib.parse import unquote
 
 from green2blue.exceptions import InvalidZipError, MissingNDJSONError
+from green2blue.parser.ssef import is_encrypted_export, open_encrypted_export
 from green2blue.user_paths import normalize_user_path
 
 EXPECTED_NDJSON = "messages.ndjson"
@@ -120,12 +121,20 @@ class ExtractedExport:
 
 
 @contextmanager
-def open_export_zip(zip_path: Path | str) -> Generator[ExtractedExport, None, None]:
+def open_export_zip(
+    zip_path: Path | str, passphrase: str | None = None
+) -> Generator[ExtractedExport, None, None]:
     """Open and validate an export.
+
+    Args:
+        zip_path: The ZIP, the ZIP that the app encrypted, or an unpacked folder.
+        passphrase: Opens an encrypted export.
 
     Raises:
         InvalidZipError: If the file is not a valid ZIP.
         MissingNDJSONError: If it lacks messages.ndjson.
+        PassphraseNeededError: If it is encrypted and there is no passphrase.
+        WrongPassphraseError: If the passphrase does not fit.
     """
     path = normalize_user_path(zip_path)
     if path.name == EXPECTED_NDJSON and path.is_file():
@@ -140,13 +149,12 @@ def open_export_zip(zip_path: Path | str) -> Generator[ExtractedExport, None, No
                 raise MissingNDJSONError(f"The folder does not contain '{EXPECTED_NDJSON}'")
             yield ExtractedExport(path, scratch)
             return
-        if not zipfile.is_zipfile(path):
-            raise InvalidZipError(f"Not a valid ZIP file: {path}")
-        try:
-            archive = zipfile.ZipFile(path)
-        except zipfile.BadZipFile as e:
-            raise InvalidZipError(f"Corrupted ZIP file: {path}: {e}") from e
-        with archive:
+        with (
+            open_encrypted_export(path, passphrase)
+            if is_encrypted_export(path)
+            else path.open("rb") as content,
+            _open_zip(path, content) as archive,
+        ):
             names = archive.namelist()
             if EXPECTED_NDJSON not in names:
                 raise MissingNDJSONError(
@@ -156,3 +164,12 @@ def open_export_zip(zip_path: Path | str) -> Generator[ExtractedExport, None, No
                 if not (scratch / member).resolve().is_relative_to(scratch):
                     raise InvalidZipError(f"ZIP contains path traversal entry: {member}")
             yield ExtractedExport(archive, scratch)
+
+
+def _open_zip(path: Path, content: IO[bytes]) -> zipfile.ZipFile:
+    if not zipfile.is_zipfile(content):
+        raise InvalidZipError(f"Not a valid ZIP file: {path}")
+    try:
+        return zipfile.ZipFile(content)
+    except zipfile.BadZipFile as e:
+        raise InvalidZipError(f"Corrupted ZIP file: {path}: {e}") from e

@@ -374,10 +374,7 @@ def _print_device_recovery_plan(recovery_payload: dict[str, object]) -> None:
 
     print("Recovery assessment:")
     print(f"  Classification:     {recovery_payload.get('classification', 'unknown')}")
-    operation = (
-        recovery_payload.get('device_phase')
-        or recovery_payload.get('operation')
-    )
+    operation = recovery_payload.get("device_phase") or recovery_payload.get("operation")
     print(f"  Operation:          {operation}")
     print(f"  Safe to retry now:  {'yes' if recovery_payload.get('safe_to_retry') else 'no'}")
     summary = recovery_payload.get("summary")
@@ -418,14 +415,14 @@ def _print_device_run_status(run_dir: Path) -> int:
         print(f"  Started:   {metadata.get('started_at', '(unknown)')}")
         print(f"  Finished:  {metadata.get('finished_at', '(unknown)')}")
         if metadata.get("device_udid"):
-            dev_name = metadata.get('device_name', '(unknown)')
-            dev_udid = metadata.get('device_udid')
+            dev_name = metadata.get("device_name", "(unknown)")
+            dev_udid = metadata.get("device_udid")
             print(f"  Device:    {dev_name} ({dev_udid})")
         if metadata.get("device_phase"):
             print(f"  Phase:     {metadata.get('device_phase')}")
     if progress:
-        last_prog = progress.get('last_progress')
-        prog_text = last_prog if last_prog is not None else '(none)'
+        last_prog = progress.get("last_progress")
+        prog_text = last_prog if last_prog is not None else "(none)"
         print(f"  Progress:  {prog_text}")
         print(f"  Event:     {progress.get('event', '(unknown)')}")
     if recovery:
@@ -560,6 +557,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Backup encryption password",
     )
     common.add_argument(
+        "--export-passphrase",
+        type=str,
+        default=None,
+        help="Passphrase of an export that the Android app encrypted (.ssef)",
+    )
+    common.add_argument(
         "--dry-run",
         action="store_true",
         default=False,
@@ -673,6 +676,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     inspect_parser.add_argument("-v", "--verbose", action="store_true")
     inspect_parser.add_argument("-q", "--quiet", action="store_true")
+    inspect_parser.add_argument(
+        "--export-passphrase",
+        type=str,
+        default=None,
+        help="Passphrase of an export that the Android app encrypted (.ssef)",
+    )
     inspect_parser.set_defaults(func=_cmd_inspect)
 
     review_parser = subparsers.add_parser(
@@ -1047,8 +1056,7 @@ def _build_parser() -> argparse.ArgumentParser:
         type=_arg_path,
         default=None,
         help=(
-            "Persist and optionally reuse the merged export in this"
-            " directory instead of a temp dir"
+            "Persist and optionally reuse the merged export in this directory instead of a temp dir"
         ),
     )
     archive_inject_ios.add_argument(
@@ -1526,6 +1534,7 @@ def _cmd_inject(args: argparse.Namespace) -> int:
         injection_mode=injection_mode,
         sacrifice_chats=args.sacrifice_chats,
         disable_icloud_sync=args.disable_icloud_sync,
+        export_passphrase=args.export_passphrase,
     )
 
     # Print summary
@@ -1711,7 +1720,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     from green2blue.parser.ndjson_parser import count_messages
     from green2blue.parser.zip_reader import open_export_zip
 
-    with open_export_zip(args.export_zip) as export:
+    with open_export_zip(args.export_zip, args.export_passphrase) as export:
         counts = count_messages(export.ndjson_path)
         has_attachments = export.has_attachments()
 

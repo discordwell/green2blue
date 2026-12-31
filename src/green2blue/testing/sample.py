@@ -6,6 +6,7 @@ large trial runs, so that both need neither a phone nor anybody's messages.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import plistlib
@@ -30,6 +31,7 @@ from green2blue.ios.crypto import (
 )
 from green2blue.ios.manifest import compute_file_id
 from green2blue.ios.plist_utils import build_mbfile_blob
+from green2blue.parser import ssef
 
 ASSETS = files("green2blue.testing").joinpath("assets")
 SMS_SCHEMA = Path(str(ASSETS.joinpath("empty_smsdb.sql")))
@@ -78,8 +80,20 @@ def make_android_export(
     photos: int = 24,
     photo_bytes: int | None = None,
     seed: int = 7,
+    passphrase: str | None = None,
 ) -> ExportTally:
-    """Write a ZIP as SMS Import / Export does, with ordinary and awkward messages."""
+    """Write a ZIP as SMS Import / Export does, with ordinary and awkward messages.
+
+    With a passphrase it is encrypted, as the app does it.
+    """
+    if passphrase is not None:
+        with tempfile.TemporaryDirectory(prefix="g2b_sample_") as tmp:
+            plain = Path(tmp) / "messages.zip"
+            tally = make_android_export(
+                plain, messages=messages, photos=photos, photo_bytes=photo_bytes, seed=seed
+            )
+            _encrypt_export(plain, path, passphrase)
+        return tally
     rng = random.Random(seed)
     tally = ExportTally()
     people = [(name, _number(i, rng)) for i, name in enumerate(_NAMES * (1 + messages // 20000))]
@@ -141,6 +155,23 @@ def make_android_export(
                     left -= out.write(block[: min(left, len(block))])
             tally.photo_bytes += photo_bytes
     return tally
+
+
+def _encrypt_export(plain: Path, target: Path, passphrase: str) -> None:
+    salt, start, iterations, kib, chunk_size = os.urandom(16), os.urandom(24), 3, 65536, 65536
+    cipher = ssef.StreamCipher(passphrase, salt, iterations, kib, start)
+    nonce = cipher.first_nonce
+    with plain.open("rb") as source, target.open("wb") as out:
+        out.write(ssef.HEADER.pack(ssef.MAGIC, 1, iterations, kib, salt, chunk_size) + start)
+        chunk = source.read(chunk_size)
+        for index in itertools.count():
+            following = source.read(chunk_size)
+            tag = ssef.MESSAGE if following else ssef.FINAL
+            stored = cipher.encrypt(index, nonce, tag, chunk)
+            out.write(stored)
+            if not following:
+                return
+            nonce, chunk = ssef.next_nonce(nonce, stored), following
 
 
 def _member(name: str) -> str:
