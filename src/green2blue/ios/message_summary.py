@@ -96,3 +96,11 @@ def build_message_summary_info(
     # It works for both sent and received, short and long messages,
     # with or without attachments.
     return _SMS_BLOB
+
+
+def build_tapback_summary_info(summary: str) -> bytes:
+    """Build the blob of a reaction, which repeats the message it belongs to."""
+    return plistlib.dumps(
+        {"amc": 1, "ams": summary, "cmmS\x10": 0, "cmmAO": 0},
+        fmt=plistlib.FMT_BINARY,
+    )

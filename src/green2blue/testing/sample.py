@@ -37,6 +37,7 @@ ASSETS = files("green2blue.testing").joinpath("assets")
 SMS_SCHEMA = Path(str(ASSETS.joinpath("empty_smsdb.sql")))
 
 OWNER = "+12025550100"
+_FRIEND = "+12025550196"
 _PARTS = "/data/user_de/0/com.android.providers.telephony/app_parts"
 _APPLE_EPOCH = 978307200
 _NAMES = (
@@ -69,6 +70,8 @@ class ExportTally:
     photo_bytes: int = 0
     files: int = 0
     missing_photos: int = 0
+    reactions: int = 0  # lines of text that belong on a message
+    reactions_gone: int = 0  # lines about a reaction that was changed or taken back
     groups: set[int] = field(default_factory=set)
     left_out: Counter[LeftOut] = field(default_factory=Counter)
 
@@ -203,6 +206,7 @@ def _add_awkward(
         _sms(1700000400, 903, ("", "shop24@example.com"), False, "Your order has left"),
         _sms(1700000500, 1004, ("", "+12025550197 +12025550198"), True, "Dinner on Sunday?"),
         _sms(1700000600, 1, ada, True, "I never sent this", type="3"),
+        _sms(1798675100, 906, ("", "+12025550195"), False, "Not read yet", read="0"),
     ]
     tally.groups.add(1004)
     tally.left_out[LeftOut.DRAFT] += 1
@@ -212,20 +216,42 @@ def _add_awkward(
         _mms(rng, 1700000700, 904, business, False, text="Your room is ready", rcs=True),
         _mms(rng, 1700000800, 1, [ada], False, parts=[plain | {"text": "At eight"}], sub=subject),
         _mms(rng, 1700000900, 1, [ada], False, parts=[html]),
-        _mms(rng, 1700001000, 1, [ada], False, photo=cake),
+        _mms(rng, 1700001000, 905, [("", _FRIEND)], False, photo=cake),
         _mms(rng, 1700001100, 1, [ada], False, parts=[card]),
         _mms(rng, 1700001200, 1, [ada], True, text="Too big to send", msg_box="5"),
         _mms(rng, 1700001300, 1, [ada], False, parts=[], m_type="130"),
         _mms(rng, 1700001400, 2, [ben], False, parts=ok, rcs=True, _id="41"),
         _mms(rng, 1700001400, 2, [ben], False, parts=ok, rcs=True, _id="42"),
         _mms(rng, 1700001500, 1003, [ada, ben], False, text="The same people again", rcs=True),
+        _mms(rng, 1700001560, 1003, [ada, ben], False, text="Liked “The same people again”"),
     ]
+    lake, map_ = "Shall we meet at the lake?", "I found the old map"
+    talk = [
+        (True, lake),
+        (False, f"Loved “{lake}”"),
+        (True, "Bring a cake"),
+        (False, "Liked “Bring a cake”"),
+        (False, "Removed a like from “Bring a cake”"),
+        (False, map_),
+        (True, f"\u200a\u200b👍\u200b to \u200a{map_}\u200a\u200a"),
+        (True, "It has a hole in it"),
+        (False, "Disliked “It has a hole in it”"),
+        (False, "„It has a hole in it“ ein Lachen hinzugefügt"),
+        (True, "We are there"),
+        (False, "Reacted 🎉 to “We are there”"),
+        (False, "Loved an image"),
+        (False, "Loved “Dune”"),
+    ]
+    for i, (sent, line) in enumerate(talk):
+        texts.append(_sms(1700002000 + 60 * i, 905, ("", _FRIEND), sent, line))
+    tally.reactions += 6
+    tally.reactions_gone += 3
     photo_files.append(cake)
     tally.photos += 1
     tally.files += 1
     tally.groups.add(1003)
     tally.left_out[LeftOut.EMPTY] += 1
-    tally.texts += 12
+    tally.texts += 14 + len(talk)
 
 
 def make_iphone_backup(
@@ -416,6 +442,15 @@ def _write_messages(path: Path, count: int) -> None:
         " VALUES (1, 'any;-;+12025550101', 45, '+12025550101', 'SMS', 'E:')"
     )
     conn.execute("INSERT INTO chat_handle_join VALUES (1, 1)")
+    # A group that the export has too: the same people, one week later.
+    conn.execute(
+        "INSERT INTO handle (ROWID, id, country, service) VALUES (2, '+12025550102', 'us', 'SMS')"
+    )
+    conn.execute(
+        "INSERT INTO chat (ROWID, guid, style, chat_identifier, service_name, account_login)"
+        " VALUES (2, 'any;+;chat20251231', 43, 'chat20251231', 'SMS', 'E:')"
+    )
+    conn.executemany("INSERT INTO chat_handle_join VALUES (2, ?)", [(1,), (2,)])
     start = (1797000000 - _APPLE_EPOCH) * 1_000_000_000
     for i in range(count):
         date = start + i * 3_600_000_000_000
@@ -424,7 +459,8 @@ def _write_messages(path: Path, count: int) -> None:
             " VALUES (?, ?, ?, 1, 'SMS', ?, ?, 1)",
             (i + 1, f"SAMPLE-{i:08d}", f"Already on the iPhone {i}", date, i % 2),
         )
-        conn.execute("INSERT INTO chat_message_join VALUES (1, ?, ?)", (i + 1, date))
+        chat = 2 if i % 10 == 9 else 1
+        conn.execute("INSERT INTO chat_message_join VALUES (?, ?, ?)", (chat, i + 1, date))
     conn.commit()
     conn.close()
 

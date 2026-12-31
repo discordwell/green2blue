@@ -31,6 +31,7 @@ Inject Android messages into an iPhone backup.
 |------|-------------|
 | `--backup <path\|udid>` | Specify backup (auto-detect if omitted) |
 | `--password <pw>` | Backup encryption password (prompted for automatically in interactive terminals) |
+| `--export-passphrase <pw>` | Passphrase of an export that the Android app encrypted (`.ssef`) |
 | `--dry-run` | Parse and convert without modifying the backup |
 | `-y, --yes` | Skip confirmation prompt |
 | `-v, --verbose` | Verbose output |
@@ -45,6 +46,7 @@ Inject Android messages into an iPhone backup.
 | `--mode <mode>` | Injection mode: `insert`, `overwrite`, `clone` (default: insert) |
 | `--sacrifice-chat <ROWID>` | Chat ROWID to sacrifice (repeatable, required for `--mode overwrite`) |
 | `--service <type>` | Message service: `SMS` or `iMessage` (default: SMS) |
+| `--reactions <mode>` | `tapback` puts reactions such as Liked “…” on the message they quote, `text` keeps them as lines of text (default: text, until a real iPhone has shown a reaction in an SMS conversation) |
 | `--disable-icloud-sync` | Set CloudKitSyncingEnabled=False in backup |
 | `--backup-root <path>` | Override default backup directory |
 | `--no-attachments` | Skip copying MMS attachment files |

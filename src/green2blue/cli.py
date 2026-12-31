@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from green2blue import __version__
+from green2blue.converter.reactions import DEFAULT_REACTIONS
 from green2blue.credentials import is_interactive_stdin, resolve_backup_password
 from green2blue.exceptions import EncryptedBackupError, Green2BlueError
 from green2blue.user_paths import default_app_state_root, normalize_user_path
@@ -615,6 +616,14 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=["SMS", "iMessage"],
         default="SMS",
         help="Message service type: SMS (green bubbles) or iMessage (blue bubbles) (default: SMS)",
+    )
+    advanced.add_argument(
+        "--reactions",
+        type=str,
+        choices=["tapback", "text"],
+        default=DEFAULT_REACTIONS,
+        help="Put reactions such as Liked “…” on the message they quote, or keep them as "
+        f"lines of text (default: {DEFAULT_REACTIONS})",
     )
     advanced.add_argument(
         "--disable-icloud-sync",
@@ -1535,6 +1544,7 @@ def _cmd_inject(args: argparse.Namespace) -> int:
         sacrifice_chats=args.sacrifice_chats,
         disable_icloud_sync=args.disable_icloud_sync,
         export_passphrase=args.export_passphrase,
+        reactions=args.reactions,
     )
 
     # Print summary

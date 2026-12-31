@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS message (
     message_source INTEGER DEFAULT 0,
     associated_message_guid TEXT,
     associated_message_type INTEGER DEFAULT 0,
+    associated_message_emoji TEXT DEFAULT NULL,
     balloon_bundle_id TEXT,
     payload_data BLOB,
     expressive_send_style_id TEXT,

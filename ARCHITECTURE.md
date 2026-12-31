@@ -18,19 +18,23 @@ green2blue converts Android SMS/MMS exports into iOS Messages database format an
 
 ### `parser/`
 - **zip_reader.py** — Read an export where it lies, as a ZIP or as the folder Safari unpacked it to. Pictures are streamed out of the ZIP; only the tools that edit an export extract files.
-- **ndjson_parser.py** — Stream-parse NDJSON line by line. Classifies records as SMS (has `body`+`address`) or MMS (has `__parts`+`__sender_address`/`__recipient_addresses` or legacy `__addresses`). Detects RCS messages heuristically. Yields frozen dataclasses.
+- **ndjson_parser.py** — Stream-parse NDJSON line by line. Classifies records as MMS (has `m_type`, `msg_box`, `__parts` or addresses) or SMS (has `body` or `address`). Detects RCS messages heuristically. Yields frozen dataclasses.
+
+- **ssef.py** — Decrypt an export of the app (`.ssef`) at any place, one chunk at a time, so that it is read like a plain ZIP.
 
 ### `converter/`
 - **phone.py** — E.164 phone normalization without external dependencies. Country calling code table for 40+ countries. Handles parentheses, dashes, spaces, dots, short codes.
 - **timestamp.py** — Android epoch milliseconds ↔ iOS CoreData nanoseconds (since 2001-01-01). Formula: `ios_ns = (unix_ms / 1000 - 978307200) * 1_000_000_000`.
-- **participants.py** — Find the owner's own number and the members of each group from the whole export, so that a group stays one conversation.
+- **participants.py** — Name the conversation of each message. Finds the owner's own number and the members of each group from the whole export. An Android thread is one conversation, so a group is known by its members and its `thread_id`.
+- **body_text.py** — The text of an MMS: subject, plain text and HTML.
+- **reactions.py** — Texts such as Liked “…” become reactions on the message they quote, when that is certain. `DEFAULT_REACTIONS` is the switch.
 - **message_converter.py** — Android models → iOS models. Groups messages into conversations by normalized phone. Generates UUIDs. Maps Android type codes to iOS booleans. MIME→UTI mapping for attachments. **Direction:** only Android `INBOX` (SMS `type`/MMS `msg_box` == 1) is incoming; `SENT`/`DRAFT`/`OUTBOX`/`FAILED`/`QUEUED` are all owner-authored (`is_from_me=True`). The outgoing-bucket sets (`SMS_OUTGOING_TYPES`, `MMS_OUTGOING_BOXES`) live in `models.py` and are shared with the archive importer so both injection paths agree on direction.
 
 ### `ios/`
 - **undo.py** — What a backup held before a run, and how to put it back.
 - **working_copy.py** — Plain copies of sms.db and Manifest.db of an encrypted or plain backup; streams new files in, writes the databases back.
 - **backup.py** — Discover iPhone backups at platform-specific paths. Read metadata from Info.plist/Manifest.plist/Status.plist. Smart auto-selection: picks the most recent uninjected backup when multiple exist. Creates `.restore_checkpoint_` safety copies before modification. Filters out checkpoint directories from backup listings. Validate backup structure.
-- **sms_db.py** — Core injection into sms.db. Handle/chat creation with dedup (composite key `(id, service)` allows same phone as both SMS and iMessage). Message insertion with ~35 columns. Overwrite mode: UPDATE existing sacrifice messages preserving CK metadata. Attachment insertion. Join table management. Trigger drop/restore. Single-transaction safety. Generates `message_summary_info` and `attributedBody` blobs. Detection queries (`_detect_account_id`, etc.) are parameterized by service.
+- **sms_db.py** — Core injection into sms.db. Handle/chat creation with dedup (composite key `(id, service)` allows same phone as both SMS and iMessage). Message insertion with ~35 columns. Overwrite mode: UPDATE existing sacrifice messages preserving CK metadata. A group that the person already has on the iPhone is found by its members and goes on there (`_find_groups_to_continue`). A message counts as already there when the same chat row holds it. Attachment insertion. Join table management. Trigger drop/restore. Single-transaction safety. Generates `message_summary_info` and `attributedBody` blobs. Detection queries (`_detect_account_id`, etc.) are parameterized by service.
 - **attributed_body.py** — Generate `attributedBody` typedstream blobs (Apple NSArchiver format, NOT NSKeyedArchiver). Every iOS message with text has this blob; it contains an NSAttributedString with the text and `__kIMMessagePartAttributeName = 0` attribute. Uses the compact NSAttributedString (non-mutable) variant. Verified byte-identical against real iOS 26.2 sms.db (100% match on 7,499+ simple messages). Schema dynamically detected.
 - **message_summary.py** — Generate `message_summary_info` binary plist blobs. Every iOS message with text has this blob; it contains metadata keys (`cmmS\x10`, `cmmAO`, etc.). For SMS messages, the minimal blob `{'cmmS\x10': 0, 'cmmAO': 0}` matches 80%+ of real iOS messages. The schema is dynamically detected so older iOS versions without this column are unaffected.
 - **manifest.py** — Update Manifest.db with new file sizes (sms.db) and new entries (attachments). Computes fileID as `SHA1('{domain}-{relativePath}')`. Creates `flags=2` directory entries for all parent paths of injected attachments (required by iOS restore).

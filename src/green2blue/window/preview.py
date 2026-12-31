@@ -110,9 +110,7 @@ def preview(path: Path, country: str | None = None, passphrase: str | None = Non
         for att in msg.attachments:
             kind = account.count_file(att.mime_type)
             setattr(chat, kind, getattr(chat, kind) + 1)
-    account.messages = len(result.messages)
-    account.chats = len(result.chats)
-    account.groups = sum(1 for chat in result.chats if chat.style == 43)
+    account.count_messages(result)
     dates = [_unix(m.date) for m in result.messages]
     size = path.stat().st_size if path.is_file() else 0
     return Preview(

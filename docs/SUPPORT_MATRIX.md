@@ -12,20 +12,25 @@ iOS restore path.
 - Inline media rendering in Messages
 - Clickable URLs inside restored message bubbles
 - Encrypted local iPhone backups
+- Exports that the Android app encrypted (`.ssef`)
 - Restored messages surviving Apple ID sign-in and Messages in iCloud
 
 ## Supported with current known constraints
 
 - RCS-like Android exports are imported through the existing SMS/MMS pipeline
 - Attachment filenames are normalized for iOS realism but are not guaranteed to match the original Android names
+- Reactions that the Android phone received as text (Liked “…”, 👍 to “…”) arrive as text. `--reactions tapback` puts them on the message they quote. Nobody has seen yet how an iPhone draws that in an SMS conversation
+- Drafts are left out and counted, because they were never sent
+- Messages that failed on the Android phone arrive like sent ones
 - Imported messages are local-only on first restore and do not pretend to be CloudKit-authored records
 
 ## Explicitly unsupported or downgraded
 
 - Message edits
-- Reactions / tapbacks
 - Stickers
-- Reply threading fidelity beyond plain text preservation
+- Links from a reply to the message it answers: the export does not hold them, so a reply arrives as an ordinary message
+- Whether and when the other side read a message, and when the owner read one: the export holds only read or unread for received messages, and that arrives
+- Names of groups: the export does not hold them
 - Rich app-embedded cards or proprietary message extensions
 
 These items should produce warnings instead of silently pretending to be fully preserved.

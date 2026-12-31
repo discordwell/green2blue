@@ -181,6 +181,18 @@ class iOSAttachment:
 
 
 @dataclass(frozen=True)
+class Tapback:
+    """What makes a message row a reaction to another one."""
+
+    kind: int  # associated_message_type: 2000 heart ... 2006 any emoji
+    target_guid: str
+    part: int  # attachments count first, the text comes after them
+    length: int  # of that part, in UTF-16 units
+    summary: str  # what that part says
+    emoji: str | None = None
+
+
+@dataclass(frozen=True)
 class iOSMessage:
     """A message row in sms.db (message table)."""
 
@@ -203,6 +215,7 @@ class iOSMessage:
     attachments: tuple[iOSAttachment, ...] = ()
     chat_identifier: str = ""  # Set during conversion for grouping
     group_members: tuple[str, ...] = ()  # All E.164 numbers for group chats
+    tapback: Tapback | None = None  # Set when this is a reaction
     ck_sync_state: int = 0  # CloudKit sync state
     ck_record_id: str = ""  # CloudKit record ID (empty string when unsynced)
     ck_record_change_tag: str = ""  # CloudKit change tag (empty string when unsynced)
@@ -264,19 +277,16 @@ def compute_ck_chat_id(
     return str(uuid5(NAMESPACE_URL, chat_guid)).upper()
 
 
-def message_content_hash(msg: iOSMessage) -> str:
-    """Compute a content hash for duplicate detection.
+def message_content_hash(
+    chat: object, service: str, handle_id: str, is_from_me: bool, date: int, text: str | None
+) -> bytes:
+    """What makes two messages the same one.
 
-    Used by both the converter (pre-injection dedup) and the database
-    injector (post-injection dedup against existing messages).
+    ``chat`` is anything that tells the conversations of one place apart: an identifier
+    in an export, a row number in sms.db.
     """
-    text = compose_message_text(msg.text, len(msg.attachments)) or ""
-    group_key = ",".join(sorted(msg.group_members))
-    content = (
-        f"{msg.service}|{msg.handle_id}|{msg.chat_identifier}|{group_key}|"
-        f"{int(msg.is_from_me)}|{msg.date}|{text}"
-    )
-    return hashlib.sha256(content.encode()).hexdigest()
+    content = f"{chat}|{service}|{handle_id}|{int(is_from_me)}|{date}|{text or ''}"
+    return hashlib.sha256(content.encode("utf-8", "surrogatepass")).digest()[:16]
 
 
 def compose_message_text(text: str | None, attachment_count: int) -> str | None:
