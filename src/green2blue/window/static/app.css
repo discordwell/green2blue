@@ -64,6 +64,7 @@ input[type="password"], input[type="text"], input[type="search"], select { borde
 details { border-top: 1px solid var(--line); padding-top: 12px; }
 summary { cursor: pointer; font-weight: 600; }
 details > :not(summary) { margin-top: 12px; }
+.find { display: flex; gap: 16px; white-space: nowrap; align-items: center; margin-bottom: 10px; }
 .chats { max-height: 236px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 0; list-style: none; }
 .chats label { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; padding: 8px 12px; align-items: center; cursor: pointer; }
 .chats li + li { border-top: 1px solid var(--line); }

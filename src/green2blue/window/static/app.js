@@ -7,7 +7,7 @@ const steps = document.getElementById("steps");
 const DAY = 86400;
 
 // What the person chose. Everything else comes from the program.
-const chosen = { screen: "app", way: null, export: null, backup: null, unlocked: false, leaveOut: new Set(), country: null };
+const chosen = { screen: "app", way: null, export: null, backup: null, unlocked: false, leaveOut: new Set(), find: "" };
 let world = { system: "mac", exports: [], backups: [], job: { state: "idle" }, access: "ok" };
 let problem = null;
 let busy = false;
@@ -88,8 +88,9 @@ const screens = {
     return `<h1>${some(messages, "message")} and ${some(pictures, "picture")} go into the backup of ${text(to.name)}</h1>
     <p>You can put the backup back as it was at any time.</p>
     ${to.moved ? `<div class="box warn"><p>This backup already holds ${some(to.moved.messages, "message")} from the old phone. They are not added twice.</p></div>` : ""}
-    <details ${chosen.leaveOut.size ? "open" : ""}><summary>Leave conversations out</summary>
-      <ul class="chats">${file.chats.map((c, i) => `<li><label><input type="checkbox" data-chat="${i}" ${chosen.leaveOut.has(c.key) ? "" : "checked"}><span dir="auto">${text(c.name)}</span><span class="quiet">${number(c.messages)}</span></label></li>`).join("")}</ul>
+    <details><summary>Leave conversations out</summary>
+      ${file.chats.length > 8 ? `<p class="find"><input type="search" name="find" placeholder="Find a name" aria-label="Find a name" value="${text(chosen.find)}">${link("Take none", "keep:none")}${link("Take all", "keep:all")}</p>` : ""}
+      <ul class="chats">${file.chats.map((c, i) => !c.name.toLowerCase().includes(chosen.find.toLowerCase()) ? "" : `<li><label><input type="checkbox" name="chat${i}" data-chat="${i}" ${chosen.leaveOut.has(c.key) ? "" : "checked"}><span dir="auto">${text(c.name)}</span><span class="quiet">${number(c.messages)}</span></label></li>`).join("")}</ul>
     </details>
     <details><summary>Country of the numbers: ${text(COUNTRIES[file.country] ?? file.country)}</summary>
       <label>Numbers saved without a country belong to
@@ -103,6 +104,7 @@ const screens = {
     return `<h1>Moving the messages</h1>
     <progress max="1" ${job.pictures ? `value="${part}"` : 'value="0.03"'}></progress>
     <p role="status">${text(job.step)}${job.pictures && job.pictures < job.pictures_total ? `: ${number(job.pictures)} of ${number(job.pictures_total)}` : ""}</p>
+    <p class="quiet">${timeLeft(job)}</p>
     ${actions(`<button class="second" data-act="stop">Stop</button>`)}`; } },
 
   stopped: { step: 3, picture: "before", words: () => {
@@ -188,6 +190,16 @@ function foundBackup() {
     <form data-form="unlock"><label>Password of the backup<input type="password" name="password" required autocomplete="off"></label><button class="go">Go on</button>${problem ? `<p class="bad" role="alert">${text(problem.message)}</p>` : ""}</form></div>`;
 }
 
+let began = null;
+function timeLeft(job) {
+  if (!job.done || job.done >= job.total) { began = null; return ""; }
+  began ??= { at: Date.now(), done: job.done };
+  const seconds = (Date.now() - began.at) / 1000, copied = job.done - began.done;
+  if (seconds < 5 || !copied) return "";
+  const minutes = Math.round(((job.total - job.done) / copied) * (seconds / 60));
+  return minutes < 1 ? "Less than a minute left" : `About ${some(minutes, "minute")} left`;
+}
+
 function notTaken(a) {
   const rows = a.left_out.map((r) => `<tr><td>${text(r.reason)}</td><td>${number(r.count)}</td></tr>`);
   if (a.files_missing) rows.push(`<tr><td>Pictures the old phone did not save</td><td>${number(a.files_missing)}</td></tr>`);
@@ -234,7 +246,8 @@ function draw(move = false) {
   if (words.querySelector(".chats")) words.querySelector(".chats").scrollTop = scroll;
   const field2 = words.querySelector("input[type=password]");
   if (field2 && typed) field2.value = typed;
-  if (focused) words.querySelector(`[name=${focused}]`)?.focus();
+  const again = focused && words.querySelector(`[name=${focused}]`);
+  if (again) { again.focus(); if (again.type === "search") again.setSelectionRange(again.value.length, again.value.length); }
 }
 
 function show(screen) {
@@ -255,7 +268,7 @@ async function refresh() {
   draw();
 }
 
-const take = (work) => attempt(async () => { busy = true; draw(); chosen.export = await work(); chosen.leaveOut.clear(); });
+const take = (work) => attempt(async () => { busy = true; draw(); chosen.export = await work(); chosen.leaveOut.clear(); chosen.find = ""; });
 
 const acts = {
   next: () => show(screens[chosen.screen].next),
@@ -268,6 +281,7 @@ const acts = {
   move: () => attempt(() => ask("start", { export: chosen.export.path, backup: backup().path, country: chosen.export.country, leave_out: [...chosen.leaveOut] })),
   stop: () => ask("stop", {}),
   undo: () => attempt(async () => { await ask("undo", { backup: backup().path }); chosen.screen = "ready"; shown = ""; }),
+  keep: (which) => { chosen.leaveOut = new Set(which === "none" ? chosen.export.chats.map((c) => c.key) : []); draw(); },
   again: () => { chosen.export = null; show("app"); },
 };
 
@@ -282,6 +296,10 @@ document.addEventListener("submit", (event) => {
   event.preventDefault();
   const password = new FormData(event.target).get("password");
   attempt(async () => { await ask("unlock", { backup: backup().path, password }); show("ready"); });
+});
+
+document.addEventListener("input", (event) => {
+  if (event.target.name === "find") { chosen.find = event.target.value; draw(); }
 });
 
 document.addEventListener("change", (event) => {
