@@ -302,7 +302,7 @@ def build_synthetic_backup(out_dir: Path) -> Path:
 
 def _create_sms_db(path: Path) -> None:
     """Create a minimal sms.db with the iOS schema."""
-    sql_path = PROJECT_ROOT / "scripts" / "create_empty_smsdb.sql"
+    sql_path = PROJECT_ROOT / "src/green2blue/testing/assets/empty_smsdb.sql"
     conn = sqlite3.connect(path)
     conn.executescript(sql_path.read_text())
     conn.close()

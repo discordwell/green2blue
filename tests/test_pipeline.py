@@ -13,6 +13,7 @@ import pytest
 from green2blue.ios.backup import get_sms_db_hash
 from green2blue.ios.crypto import HAS_CRYPTO
 from green2blue.pipeline import run_pipeline
+from green2blue.testing.sample import SMS_SCHEMA
 from tests.conftest import (
     REAL_FORMAT_GROUP_MMS,
     REAL_FORMAT_MMS,
@@ -71,7 +72,7 @@ def _create_full_backup(root: Path) -> Path:
     sms_dir.mkdir()
     sms_db_path = sms_dir / sms_hash
 
-    sql_path = Path(__file__).parent.parent / "scripts" / "create_empty_smsdb.sql"
+    sql_path = SMS_SCHEMA
     conn = sqlite3.connect(sms_db_path)
     conn.executescript(sql_path.read_text())
     conn.close()
@@ -649,7 +650,7 @@ def _create_encrypted_backup(root: Path, password: str = "testpass") -> Path:
     sms_dir.mkdir()
 
     plain_sms_path = root / "plain_sms.db"
-    sql_path = Path(__file__).parent.parent / "scripts" / "create_empty_smsdb.sql"
+    sql_path = SMS_SCHEMA
     conn = sqlite3.connect(plain_sms_path)
     conn.executescript(sql_path.read_text())
     conn.close()

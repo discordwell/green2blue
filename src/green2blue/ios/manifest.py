@@ -32,6 +32,8 @@ class ManifestDB:
     def __init__(self, db_path: Path | str):
         self.db_path = Path(db_path)
         self.conn: sqlite3.Connection | None = None
+        self._template_blobs: dict[tuple[str, int], bytes | None] = {}
+        self._known_directories: set[str] = set()
 
     def open(self) -> None:
         if not self.db_path.exists():
@@ -39,8 +41,10 @@ class ManifestDB:
         self.conn = sqlite3.connect(self.db_path)
         self.conn.row_factory = sqlite3.Row
 
-    def close(self) -> None:
+    def close(self, *, keep_changes: bool = True) -> None:
         if self.conn:
+            if keep_changes:
+                self.conn.commit()
             self.conn.close()
             self.conn = None
 
@@ -49,7 +53,7 @@ class ManifestDB:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        self.close()
+        self.close(keep_changes=exc_type is None)
 
     def update_sms_db_entry(self, new_size: int, new_digest: bytes | None = None) -> str:
         """Update the sms.db entry in Manifest.db with new size and digest.
@@ -147,7 +151,6 @@ class ManifestDB:
                VALUES (?, ?, ?, ?, ?)""",
             (file_id, domain, relative_path, 1, blob),
         )
-        self.conn.commit()
         logger.debug("Added attachment entry: %s (%d bytes)", relative_path, file_size)
         return file_id
 
@@ -174,6 +177,9 @@ class ManifestDB:
         for parent in parents:
             parent_str = str(parent)
             dir_file_id = compute_file_id(domain, parent_str)
+            if dir_file_id in self._known_directories:
+                continue
+            self._known_directories.add(dir_file_id)
 
             # Check if entry already exists
             cursor.execute(
@@ -208,6 +214,11 @@ class ManifestDB:
         flags: int,
     ) -> bytes | None:
         """Return a real SMS attachment MBFile blob to clone from, if present."""
+        if (domain, flags) not in self._template_blobs:
+            self._template_blobs[domain, flags] = self._query_template_blob(domain, flags)
+        return self._template_blobs[domain, flags]
+
+    def _query_template_blob(self, domain: str, flags: int) -> bytes | None:
         cursor = self.conn.cursor()
         cursor.execute(
             """SELECT file FROM Files

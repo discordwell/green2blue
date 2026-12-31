@@ -15,6 +15,7 @@ import pytest
 from green2blue.exceptions import Green2BlueError
 from green2blue.ios.backup import BackupInfo, get_sms_db_hash
 from green2blue.ios.device import DeviceCheckResult, DeviceHealthReport
+from green2blue.testing.sample import SMS_SCHEMA
 from green2blue.wizard import (
     _clean_path,
     _detect_country,
@@ -84,7 +85,7 @@ def _create_backup(
 
     # Create sms.db with full schema
     sms_db_path = sms_dir / sms_hash
-    sql_path = Path(__file__).parent.parent / "scripts" / "create_empty_smsdb.sql"
+    sql_path = SMS_SCHEMA
     conn = sqlite3.connect(sms_db_path)
     conn.executescript(sql_path.read_text())
     conn.close()

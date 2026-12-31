@@ -113,6 +113,7 @@ class SMSDatabase:
 
     def __init__(self, db_path: Path | str):
         self.db_path = Path(db_path)
+        self._attachment_templates: dict[tuple[object, ...], sqlite3.Row | None] = {}
         self.conn: sqlite3.Connection | None = None
         self._saved_triggers: list[str] = []
 
@@ -883,7 +884,24 @@ class SMSDatabase:
         is_outgoing: bool,
         service: str,
     ) -> sqlite3.Row | None:
-        """Find a real attachment row to clone for a new attachment."""
+        """Find a real attachment row to clone for a new attachment.
+
+        Rows of our own never qualify, so the answer holds for the whole run.
+        """
+        key = (att.mime_type, att.uti, is_outgoing, service)
+        if key not in self._attachment_templates:
+            self._attachment_templates[key] = self._query_attachment_template(
+                cursor, att, is_outgoing, service
+            )
+        return self._attachment_templates[key]
+
+    def _query_attachment_template(
+        self,
+        cursor: sqlite3.Cursor,
+        att: iOSAttachment,
+        is_outgoing: bool,
+        service: str,
+    ) -> sqlite3.Row | None:
         family = None
         if att.mime_type and "/" in att.mime_type:
             family = att.mime_type.split("/", 1)[0] + "/%"

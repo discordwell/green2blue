@@ -31,6 +31,7 @@ from green2blue.ios.backup import BackupInfo, get_sms_db_hash
 from green2blue.ios.device import DeviceCheckResult, DeviceHealthReport, DeviceInfo
 from green2blue.ios.manifest import compute_file_id
 from green2blue.models import ATTACHMENT_PLACEHOLDER
+from green2blue.testing.sample import SMS_SCHEMA
 
 
 def _create_backup(root: Path, udid: str, device_name: str = "Test iPhone") -> Path:
@@ -85,7 +86,7 @@ def _create_backup(root: Path, udid: str, device_name: str = "Test iPhone") -> P
 
     # Create sms.db with full schema
     sms_db_path = sms_dir / sms_hash
-    sql_path = Path(__file__).parent.parent / "scripts" / "create_empty_smsdb.sql"
+    sql_path = SMS_SCHEMA
     conn = sqlite3.connect(sms_db_path)
     conn.executescript(sql_path.read_text())
     conn.close()
