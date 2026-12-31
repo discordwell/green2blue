@@ -11,7 +11,6 @@ from green2blue.models import (
     AndroidMMS,
     AndroidSMS,
     MMSAddress,
-    MMSPart,
     android_mms_direction,
     android_sms_direction,
 )
@@ -229,7 +228,7 @@ def _import_mms(
     blob_ids: set[int] = set()
     for part_index, part in enumerate(msg.parts):
         if part.data_path:
-            attachment_path = _resolve_attachment_path(export, part)
+            attachment_path = export.media_path(part.data_path)
             blob_id = None
             if attachment_path is not None:
                 blob_id, _ = archive.upsert_blob_path(attachment_path)
@@ -284,32 +283,6 @@ def _role_for_mms_address(address: str, addresses: tuple[MMSAddress, ...]) -> st
         if entry.type == 151:
             return "recipient"
     return "member"
-
-
-def _resolve_attachment_path(export: ExtractedExport, part: MMSPart) -> Path | None:
-    if export.data_dir is None or not part.data_path:
-        return None
-
-    raw = Path(part.data_path)
-    candidates: list[Path] = []
-    if raw.is_absolute():
-        candidates.append(export.data_dir / raw.name)
-    else:
-        candidates.append(export.temp_dir / raw)
-        if raw.parts and raw.parts[0] == "data":
-            candidates.append(export.temp_dir / raw)
-            candidates.append(export.data_dir / Path(*raw.parts[1:]))
-        candidates.append(export.data_dir / raw.name)
-
-    seen: set[Path] = set()
-    for candidate in candidates:
-        candidate = candidate.resolve()
-        if candidate in seen:
-            continue
-        seen.add(candidate)
-        if candidate.exists():
-            return candidate
-    return None
 
 
 def _fingerprint_path(path: Path) -> str:

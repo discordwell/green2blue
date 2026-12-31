@@ -8,6 +8,7 @@ that, the backup is put back as it was.
 
 from __future__ import annotations
 
+import io
 import logging
 import shutil
 import sqlite3
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from green2blue.accounting import Account, LeftOut
-from green2blue.converter.message_converter import convert_messages
+from green2blue.converter.message_converter import convert_messages, media_finder
 from green2blue.exceptions import (
     EncryptedBackupError,
     NotEnoughSpaceError,
@@ -149,14 +150,13 @@ def run_pipeline(
         result.account.lines = len(messages) + result.account.left_out[LeftOut.UNREADABLE]
         tell("export_parsed", "Read the Android export.", messages_parsed=len(messages))
 
-        media_size = _media_sizes(export) if include_attachments else None
         conversion = convert_messages(
             messages,
             country,
             skip_duplicates,
             ck_strategy=ck_strategy,
             service=service,
-            media_size=media_size,
+            find_media=media_finder(export) if include_attachments else None,
             account=result.account,
         )
         del messages
@@ -243,14 +243,6 @@ def run_pipeline(
     return result
 
 
-def _media_sizes(export: ExtractedExport) -> Callable[[str | None, str | None], int]:
-    def size(data_path: str | None, display_name: str | None) -> int:
-        member = export.find_media(data_path, display_name)
-        return export.media_size(member) if member else 0
-
-    return size
-
-
 def _leave_out(conversion: ConversionResult, chats: frozenset[str], account: Account) -> None:
     kept = [msg for msg in conversion.messages if msg.chat_identifier not in chats]
     account.left_out[LeftOut.CHOSEN] += len(conversion.messages) - len(kept)
@@ -321,10 +313,13 @@ def _add_attachments(
         for msg in conversion.messages:
             for att in msg.attachments:
                 # A message that was already on the iPhone brings no second picture.
-                member = export.find_media(att.source_data_path, att.transfer_name)
-                if att.guid not in written or member is None:
+                if att.guid not in written:
                     continue
-                with export.open_media(member) as content:
+                with (
+                    export.open_media(att.source_data_path)
+                    if att.inline_content is None
+                    else io.BytesIO(att.inline_content)
+                ) as content:
                     sizes[att.guid] = work.add_file(
                         domain, att.filename.removeprefix("~/"), content, manifest, point
                     )

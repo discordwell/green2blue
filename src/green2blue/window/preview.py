@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from green2blue.accounting import Account, LeftOut
-from green2blue.converter.message_converter import APPLE_EPOCH, convert_messages
+from green2blue.converter.message_converter import APPLE_EPOCH, convert_messages, media_finder
 from green2blue.parser.ndjson_parser import parse_lines
 from green2blue.parser.zip_reader import EXPECTED_NDJSON, ExtractedExport, open_export_zip
 from green2blue.wizard import detect_country
@@ -90,12 +90,9 @@ def preview(path: Path, country: str | None = None) -> Preview:
         )
         account.lines = len(messages) + account.left_out[LeftOut.UNREADABLE]
         country = country or detect_country(messages)
-
-        def size_of(data_path: str | None, name: str | None) -> int:
-            member = export.find_media(data_path, name)
-            return export.media_size(member) if member else 0
-
-        result = convert_messages(messages, country, media_size=size_of, account=account)
+        result = convert_messages(
+            messages, country, find_media=media_finder(export), account=account
+        )
         names = _names(export)
 
     chats: dict[str, Chat] = {}

@@ -70,13 +70,13 @@ class TestSMSConversion:
         assert msg.date_delivered == 0
 
     def test_outgoing_sms_types_are_from_me(self):
-        """OUTBOX(4)/FAILED(5)/QUEUED(6)/DRAFT(3) are owner-authored, not received.
+        """OUTBOX(4)/FAILED(5)/QUEUED(6) are owner-authored, not received.
 
         Regression: these were previously classified as received (only type==2
         counted as sent), so a user's own un-delivered messages showed up in
         Messages as if the *contact* had sent them.
         """
-        for outgoing_type in (2, 3, 4, 5, 6):
+        for outgoing_type in (2, 4, 5, 6):
             result = convert_messages([_make_sms(type_=outgoing_type)])
             msg = result.messages[0]
             assert msg.is_from_me, f"SMS type {outgoing_type} should be from me"
@@ -167,12 +167,12 @@ class TestMMSConversion:
         assert msg.is_sent
 
     def test_outgoing_mms_boxes_are_from_me(self):
-        """SENT(2)/DRAFTS(3)/OUTBOX(4) are owner-authored, not received.
+        """SENT(2)/OUTBOX(4)/FAILED(5) are owner-authored, not received.
 
-        Regression: only msg_box==2 was treated as sent, so OUTBOX/DRAFT MMS
+        Regression: only msg_box==2 was treated as sent, so OUTBOX MMS
         flipped direction and appeared to come from the contact.
         """
-        for box in (2, 3, 4):
+        for box in (2, 4, 5):
             result = convert_messages([_make_mms(msg_box=box)])
             msg = result.messages[0]
             assert msg.is_from_me, f"MMS box {box} should be from me"

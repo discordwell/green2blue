@@ -15,6 +15,7 @@ class LeftOut(Enum):
     ALREADY_THERE = "Already on the iPhone"
     REPEATED = "Twice in the export"
     EMPTY = "Empty, or never downloaded on the Android phone"
+    DRAFT = "Draft that was never sent"
     UNREADABLE = "Damaged line in the export"
     CHOSEN = "Left out by you"
 

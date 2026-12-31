@@ -20,8 +20,8 @@ ATTACHMENT_PLACEHOLDER = "\ufffc"
 class MMSPart:
     """A single part of an MMS message (text body or binary attachment)."""
 
-    content_type: str  # e.g., "text/plain", "image/jpeg"
-    text: str | None = None  # For text/plain parts
+    content_type: str  # e.g., "text/plain", "image/jpeg", without parameters
+    text: str | None = None  # What the phone keeps in its database and not in a file
     data_path: str | None = None  # Relative path within ZIP for binary parts
     filename: str | None = None  # Original filename if present
     charset: str | None = None
@@ -32,7 +32,7 @@ class MMSAddress:
     """An address entry in an MMS message."""
 
     address: str  # Phone number or email
-    type: int  # 137=FROM, 151=TO, 130=BCC, 129=CC
+    type: int  # 137=FROM, 151=TO, 130=CC, 129=BCC
     charset: int = 106  # UTF-8 default
 
 
@@ -48,6 +48,8 @@ class AndroidSMS:
     date_sent: int | None = None  # Sent timestamp (ms), may differ from date
     sub_id: int | None = None  # Subscription ID for dual-SIM
     thread_id: int | None = None  # Android thread ID
+    row_id: int | None = None  # Android's own number for this SMS
+    subject: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,7 +57,7 @@ class AndroidMMS:
     """A single MMS message parsed from NDJSON."""
 
     date: int  # Unix timestamp in seconds (MMS uses seconds, not ms)
-    msg_box: int  # 1=received, 2=sent, 3=draft, 4=outbox
+    msg_box: int  # 1=received, 2=sent, 3=draft, 4=outbox, 5=failed
     addresses: tuple[MMSAddress, ...] = ()
     parts: tuple[MMSPart, ...] = ()
     read: int = 1
@@ -63,6 +65,7 @@ class AndroidMMS:
     thread_id: int | None = None
     ct_t: str | None = None  # Content-Type header
     date_sent: int | None = None  # Sent timestamp in seconds
+    row_id: int | None = None  # Android's own number for this MMS
 
 
 # Android Telephony buckets that the *device owner* originated. In Android's
@@ -73,9 +76,10 @@ class AndroidMMS:
 # Unknown/vendor values are intentionally excluded so callers can fall back to
 # their own default ("received" for inject, "unknown" for the archive).
 #   SMS (Telephony.TextBasedSmsColumns): 2=SENT 3=DRAFT 4=OUTBOX 5=FAILED 6=QUEUED
-#   MMS (Telephony.BaseMmsColumns):      2=SENT 3=DRAFTS 4=OUTBOX
+#   MMS (Telephony.BaseMmsColumns):      2=SENT 3=DRAFTS 4=OUTBOX 5=FAILED
 SMS_OUTGOING_TYPES: frozenset[int] = frozenset({2, 3, 4, 5, 6})
-MMS_OUTGOING_BOXES: frozenset[int] = frozenset({2, 3, 4})
+MMS_OUTGOING_BOXES: frozenset[int] = frozenset({2, 3, 4, 5})
+ANDROID_DRAFT = 3  # in both
 
 
 def android_sms_direction(msg_type: int) -> str:
@@ -172,7 +176,8 @@ class iOSAttachment:
     transfer_name: str  # Display filename
     total_bytes: int  # File size in bytes
     created_date: int  # Apple epoch seconds (NOT nanoseconds like message.date)
-    source_data_path: str | None = None  # Original path in export ZIP
+    source_data_path: str | None = None  # Its member in the export
+    inline_content: bytes | None = None  # The file itself, when Android kept it as text
 
 
 @dataclass(frozen=True)
@@ -228,10 +233,16 @@ def compute_chat_guid(
     return f"any;-;{chat_identifier}"
 
 
-def compute_group_chat_identifier(group_members: tuple[str, ...]) -> str:
-    """Compute a deterministic opaque chat identifier for a group conversation."""
-    sorted_members = sorted(group_members)
-    hash_input = ",".join(sorted_members)
+def compute_group_chat_identifier(
+    group_members: tuple[str, ...], thread_id: int | None = None
+) -> str:
+    """Compute a deterministic opaque chat identifier for a group conversation.
+
+    ``thread_id`` keeps two groups of the same people apart.
+    """
+    hash_input = ",".join(sorted(group_members))
+    if thread_id is not None:
+        hash_input += f"|{thread_id}"
     digest = hashlib.sha256(hash_input.encode()).digest()
     # Real iOS uses opaque decimal chat identifiers for groups.
     chat_num = int.from_bytes(digest[:8], "big") % (10**18)
