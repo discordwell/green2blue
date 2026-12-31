@@ -1,96 +1,272 @@
 name: Release
 
+# A tag builds both downloads and publishes them. Started by hand, it builds and checks them
+# and publishes nothing.
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  PYTHON: '3.14'
+  PYINSTALLER: pyinstaller==6.22.3
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - os: macos-14
-            arch: arm64
-            artifact: green2blue-macos-arm64
-          - os: macos-latest
-            arch: x86_64
-            artifact: green2blue-macos-x86_64
-          - os: windows-latest
-            arch: x86_64
-            artifact: green2blue-windows-x86_64.exe
-
-    runs-on: ${{ matrix.os }}
+  mac:
+    runs-on: macos-26  # Apple processor
+    timeout-minutes: 45
+    environment: release
+    env:
+      HAS_APPLE: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.AC_API_KEY_P8_BASE64 != '' }}
+      G2B_MAC_ARCH: universal2
+      APP: dist/green2blue.app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - name: Check that the tag is the version of the program
+        if: github.ref_type == 'tag'
+        run: grep -F "__version__ = \"${GITHUB_REF_NAME#v}\"" src/green2blue/__init__.py
+
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: ${{ env.PYTHON }}  # from python.org, for both processors
 
-      - name: Install dependencies
+      - name: Install the parts for both processors
+        env:
+          CFFI: cffi==2.1.1
         run: |
-          pip install -e .
-          pip install pyinstaller
+          # 48.0.1 is the last cryptography that runs on Intel Macs.
+          python -m pip install --only-binary cryptography,cffi \
+            "$PYINSTALLER" delocate==0.13.0 cryptography==48.0.1 "$CFFI" pywebview==6.2.1
+          # cffi comes separately for each processor, so join the two.
+          for platform in macosx_11_0_arm64 macosx_10_15_x86_64; do
+            python -m pip download --no-deps --only-binary :all: --platform "$platform" -d wheels "$CFFI"
+          done
+          delocate-merge wheels/cffi-*arm64.whl wheels/cffi-*x86_64.whl -w merged
+          python -m pip install --force-reinstall --no-deps merged/cffi-*.whl
 
-      - name: Build standalone binary
-        run: pyinstaller green2blue.spec
+      - name: Import the Apple certificate
+        if: env.HAS_APPLE == 'true'
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/sign.keychain-db"
+          password=$(uuidgen)
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/{print $2; exit}')
+          test -n "$identity"
+          echo "G2B_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
 
-      - name: Rename binary (Unix)
-        if: runner.os != 'Windows'
-        run: mv dist/green2blue dist/${{ matrix.artifact }}
+      - name: Build the app
+        run: pyinstaller --noconfirm green2blue.spec
 
-      - name: Rename binary (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: mv dist/green2blue.exe dist/${{ matrix.artifact }}
+      - name: Show that it holds both processor types
+        run: |
+          lipo -info "$APP/Contents/MacOS/green2blue"
+          find "$APP" -type f -print0 | while IFS= read -r -d '' file; do
+            if [[ $(file -b "$file") == *Mach-O* ]]; then
+              lipo "$file" -verify_arch arm64 x86_64 || { echo "Only one processor type: $file"; exit 1; }
+            fi
+          done
+          codesign --verify --deep --strict --verbose=2 "$APP"
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - name: Run it
+        run: |
+          "$APP/Contents/MacOS/green2blue" --version
+          "$APP/Contents/MacOS/green2blue" --self-test
+
+      - name: Make the disk image
+        run: |
+          mkdir image
+          ditto "$APP" image/green2blue.app
+          ln -s /Applications image/Applications
+          # hdiutil sometimes finds its own image busy.
+          for attempt in 1 2 3; do
+            hdiutil create -volname green2blue -srcfolder image -format UDZO -ov green2blue-mac.dmg && break
+            echo "Attempt $attempt failed."
+            sleep 10
+          done
+          test -f green2blue-mac.dmg
+
+      - name: Sign the disk image and have Apple check it
+        if: env.HAS_APPLE == 'true'
+        env:
+          P8: ${{ secrets.AC_API_KEY_P8_BASE64 }}
+          KEY_ID: ${{ secrets.AC_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.AC_API_ISSUER_ID }}
+        run: |
+          key="$RUNNER_TEMP/key.p8"
+          printf '%s' "$P8" | base64 --decode > "$key"
+          codesign --sign "$G2B_CODESIGN_IDENTITY" --timestamp green2blue-mac.dmg
+          xcrun notarytool submit green2blue-mac.dmg --key "$key" --key-id "$KEY_ID" --issuer "$ISSUER_ID" --wait --timeout 30m
+          rm "$key"
+          xcrun stapler staple green2blue-mac.dmg
+          spctl --assess --type open --context context:primary-signature --verbose=2 green2blue-mac.dmg
+
+      - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
-          path: dist/${{ matrix.artifact }}
+          name: download-mac
+          path: green2blue-mac.dmg
+          if-no-files-found: error
+
+      - name: Open the window and photograph it
+        run: python installer/window_check.py "$APP/Contents/MacOS/green2blue" window.png
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: picture-mac
+          path: window.png
+
+  mac-intel:
+    needs: mac
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: download-mac
+
+      - name: Run the finished download on an Intel Mac
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/green2blue" green2blue-mac.dmg
+          ditto "$RUNNER_TEMP/green2blue/green2blue.app" /Applications/green2blue.app
+          /Applications/green2blue.app/Contents/MacOS/green2blue --version
+          /Applications/green2blue.app/Contents/MacOS/green2blue --self-test
+
+      - name: Open the window and photograph it
+        run: python3 installer/window_check.py /Applications/green2blue.app/Contents/MacOS/green2blue window.png
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: picture-mac-intel
+          path: window.png
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: read
+      id-token: write  # signs in to Azure without a stored password
+    env:
+      HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && vars.SIGNING_ACCOUNT != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON }}
+
+      - name: Build the program
+        run: |
+          python -m pip install "$PYINSTALLER" cryptography==51.0.1
+          pyinstaller --noconfirm green2blue.spec
+
+      - name: Run it
+        run: |
+          dist/green2blue/green2blue.exe --version | tee version.txt
+          grep -q '^green2blue [0-9]' version.txt
+          dist/green2blue/green2blue.exe --self-test | cat
+
+      - name: Sign in to Azure
+        if: env.HAS_AZURE == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign the program
+        if: env.HAS_AZURE == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist\green2blue
+          files-folder-filter: exe,dll,pyd
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content version.txt).Split(' ')[1]
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Sign the installer
+        if: env.HAS_AZURE == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\green2blue-windows-setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Install the finished download and run it
+        run: |
+          MSYS_NO_PATHCONV=1 dist/green2blue-windows-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART | cat
+          "$LOCALAPPDATA/Programs/green2blue/green2blue.exe" --self-test | cat
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: download-windows
+          path: dist/green2blue-windows-setup.exe
+          if-no-files-found: error
+
+      - name: Open the window and photograph it
+        run: python installer/window_check.py "$LOCALAPPDATA/Programs/green2blue/green2blue.exe" window.png
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: picture-windows
+          path: window.png
 
   release:
-    needs: build
+    if: github.ref_type == 'tag'
+    needs: [mac, mac-intel, windows]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
+          pattern: download-*
+          merge-multiple: true
           path: dist
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
+          body_path: installer/release-notes.md
+          fail_on_unmatched_files: true
           files: |
-            dist/green2blue-macos-arm64/green2blue-macos-arm64
-            dist/green2blue-macos-x86_64/green2blue-macos-x86_64
-            dist/green2blue-windows-x86_64.exe/green2blue-windows-x86_64.exe
-          body: |
-            ## Installation
-
-            ### Download the binary for your platform:
-            - **macOS (Apple Silicon)**: `green2blue-macos-arm64`
-            - **macOS (Intel)**: `green2blue-macos-x86_64`
-            - **Windows**: `green2blue-windows-x86_64.exe`
-
-            ### macOS
-            ```bash
-            chmod +x green2blue-macos-arm64
-            ./green2blue-macos-arm64
-            ```
-            If macOS says "this can't be opened": right-click the file, click Open, then click Open again. Or run:
-            ```bash
-            xattr -d com.apple.quarantine green2blue-macos-arm64
-            ```
-
-            ### Windows
-            Double-click `green2blue-windows-x86_64.exe` or run from Command Prompt.
-            If Windows Defender blocks it: click "More info" then "Run anyway".
+            dist/green2blue-mac.dmg
+            dist/green2blue-windows-setup.exe

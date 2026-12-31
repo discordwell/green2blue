@@ -2,6 +2,29 @@
 
 Full reference for all green2blue commands and options.
 
+## Install
+
+With Python 3.10 or newer:
+
+```bash
+pip install green2blue
+```
+
+The downloaded program is the command line too when it gets arguments. On a Mac it is `/Applications/green2blue.app/Contents/MacOS/green2blue`, on Windows `%LOCALAPPDATA%\Programs\green2blue\green2blue.exe`. The Windows one prints into the terminal, but it cannot ask questions. Give it `--password`, or use pip.
+
+## Quickstart
+
+```bash
+green2blue                             # asks for everything it needs
+green2blue inject export.zip --dry-run  # shows what would happen
+green2blue inject export.zip           # writes the messages into the newest backup
+green2blue undo                        # puts the backup back as it was
+```
+
+Then restore the backup in Finder, Apple Devices or iTunes. The backup has to be encrypted, because an iPhone does not restore messages from an unencrypted one.
+
+Messages in iCloud can remove the new messages when the iPhone signs in. `inject --disable-icloud-sync` prevents that.
+
 ## Commands
 
 ### `green2blue` (no arguments)
@@ -52,6 +75,12 @@ Inject Android messages into an iPhone backup.
 | `--no-attachments` | Skip copying MMS attachment files |
 | `--skip-duplicates` | Skip duplicate messages (default: on) |
 | `--no-skip-duplicates` | Do not skip duplicate messages |
+
+A run copies the files it changes and writes down the ones it adds. An error or an interruption puts the backup back as it was.
+
+### `green2blue undo [backup]`
+
+Put a backup back as it was before the last run. Without an argument this is the last run on any backup. It takes a path or a UDID. It is no longer possible after the iPhone has made that backup again.
 
 ### `green2blue list-backups`
 
@@ -190,6 +219,10 @@ green2blue device run-status ~/Library/Application\ Support/green2blue/live_devi
 
 to inspect the recorded phase, last progress, and recommended recovery steps.
 
+### `green2blue --self-test`
+
+Move invented messages into an invented backup in a temporary folder, undo it, and print one line that says whether it worked.
+
 ## Environment
 
 green2blue looks for iPhone backups in the platform-specific default location:
@@ -199,8 +232,9 @@ green2blue looks for iPhone backups in the platform-specific default location:
 
 Use `--backup-root` to override this on any command that accesses backups.
 
-Durable green2blue-generated archives, workflow directories, staged exports, and
-wizard rollback backups now default to the app-state directory as well:
+Archives, workflow directories, staged exports, the backups the wizard makes of a
+connected iPhone, the copies for `undo` (in `undo/`) and the log of the window
+(`green2blue.log`) are in the app-state directory:
 
 - **macOS**: `~/Library/Application Support/green2blue/`
 - **Windows**: `%LOCALAPPDATA%\green2blue\`

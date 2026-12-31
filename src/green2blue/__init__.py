@@ -1,3 +1,3 @@
 """green2blue — Transfer SMS/MMS/RCS messages from Android to iPhone."""
 
-__version__ = "0.1.3"
+__version__ = "0.2.0"

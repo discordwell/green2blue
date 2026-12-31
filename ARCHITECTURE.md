@@ -341,9 +341,12 @@ pymobiledevice3 is imported inside functions, not at module level. This keeps th
 
 ## Distribution
 
-### Standalone Binaries
-PyInstaller spec (`green2blue.spec`) produces single-file executables for macOS (arm64/x86_64) and Windows (x86_64). Bundled with `cryptography` for encrypted backup support. GitHub Actions `release.yml` builds on tag push and attaches binaries to GitHub Releases.
+### The two downloads
+`green2blue.spec` (PyInstaller) builds one folder with Python and all parts. The Mac gets it as `green2blue.app` for both processor types in a `.dmg`, Windows as an Inno Setup installer for one user (`installer/windows.iss`). One folder and not one file, because a one-file program unpacks itself at each start, which virus scanners distrust.
 
-### Platform Installers
-- `scripts/install.command` (macOS) — Double-clickable Finder script. Installs Python via Homebrew if needed, creates venv, installs green2blue, creates Desktop launcher, launches wizard.
-- `scripts/install.bat` (Windows) — Double-clickable batch script. Checks for Python, creates venv, installs, launches wizard.
+- `desktop.py` is the start of the downloaded program. Without arguments it opens the window, with arguments it is the command line. A Windows program without a console has no `sys.stdout`, so it puts something in its place. The log is `green2blue.log` in the app-state directory.
+- `window/shell.py` shows the local page: pywebview on a Mac, Edge with `--app` on Windows, the default browser when that fails. Edge gets a profile of its own. Otherwise it hands the page to an Edge that is already open, and nobody can tell when the window is closed.
+- `cryptography` stays at 48.0.1 in the Mac build. Newer versions do not run on Intel Macs.
+- `.github/workflows/release.yml` builds both on a tag. Each finished download has to pass `--self-test`, the Mac one on an Apple and on an Intel processor. It also photographs the open window. Started by hand it publishes nothing. `installer/release-notes.md` is the text of the release.
+- `installer/make_icons.py` draws both icon files from `installer/icon.svg`.
+- Signing is prepared and starts when the secrets exist, see `docs/SIGNING.md`.

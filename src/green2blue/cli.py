@@ -529,6 +529,14 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("mac", "windows"),
         help="Open the window with an invented phone and invented messages",
     )
+    parser.add_argument(
+        "--self-test",
+        dest="func",
+        action="store_const",
+        const=_cmd_self_test,
+        default=argparse.SUPPRESS,
+        help="Move invented messages into an invented backup, undo it, and say whether it worked",
+    )
 
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
@@ -1448,6 +1456,14 @@ def _build_parser() -> argparse.ArgumentParser:
     quickstart_parser.set_defaults(func=_cmd_quickstart)
 
     return parser
+
+
+def _cmd_self_test(args: argparse.Namespace) -> int:
+    """Prove that this program works on this computer, in one line."""
+    from green2blue.testing.self_test import run
+
+    logging.getLogger().setLevel(logging.ERROR)
+    return run()
 
 
 def _cmd_wizard(args: argparse.Namespace) -> int:

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The margin around the square is what a Mac icon has. make_icons.py cuts it off for Windows. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#fff"/>
+  <rect x="103" y="103" width="818" height="818" rx="182" fill="none" stroke="#c9ced6" stroke-width="6"/>
+  <g fill="#34c759">
+    <rect x="176" y="222" width="470" height="330" rx="150"/>
+    <path d="M214 430 C214 540 196 588 160 622 C246 622 312 590 346 540 Z"/>
+  </g>
+  <g fill="#0a7cff" stroke="#fff" stroke-width="36" paint-order="stroke" stroke-linejoin="round">
+    <path d="M810 632 C810 742 828 790 864 824 C778 824 712 792 678 754 L528 754 A150 150 0 0 1 378 604 L378 574 A150 150 0 0 1 528 424 L698 424 A150 150 0 0 1 848 574 L848 604 C848 634 836 660 810 690 Z"/>
+  </g>
+</svg>
