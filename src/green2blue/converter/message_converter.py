@@ -41,6 +41,7 @@ from green2blue.models import (
     iOSMessage,
     message_content_hash,
 )
+from green2blue.parser.zip_reader import ExtractedExport
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,21 @@ class Media:
 
 
 FindMedia = Callable[[MMSPart], Media | None]
+
+
+def media_finder(export: ExtractedExport) -> FindMedia:
+    """Look attachments up in an open export."""
+    owner: dict[str, str | None] = {}
+
+    def find(part: MMSPart) -> Media | None:
+        member = export.find_media(part.data_path, part.filename)
+        size = export.media_size(member) if member else 0
+        # When two pictures come to the same name, the export holds only the first.
+        if not size or owner.setdefault(member, part.data_path) != part.data_path:
+            return None
+        return Media(member, size)
+
+    return find
 
 
 def _native_attachment_filename(

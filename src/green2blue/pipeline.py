@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from green2blue.accounting import Account, LeftOut
-from green2blue.converter.message_converter import FindMedia, Media, convert_messages
+from green2blue.converter.message_converter import convert_messages, media_finder
 from green2blue.exceptions import (
     EncryptedBackupError,
     NotEnoughSpaceError,
@@ -29,7 +29,7 @@ from green2blue.ios.backup import BackupInfo, find_backup, validate_backup
 from green2blue.ios.manifest import ManifestDB, compute_file_id
 from green2blue.ios.sms_db import CloneStats, InjectionStats, OverwriteStats, SMSDatabase
 from green2blue.ios.working_copy import WorkingCopy
-from green2blue.models import CKStrategy, ConversionResult, InjectionMode, MMSPart
+from green2blue.models import CKStrategy, ConversionResult, InjectionMode
 from green2blue.parser.ndjson_parser import parse_lines
 from green2blue.parser.zip_reader import ExtractedExport, open_export_zip
 from green2blue.verify import VerificationResult, verify_backup
@@ -156,7 +156,7 @@ def run_pipeline(
             skip_duplicates,
             ck_strategy=ck_strategy,
             service=service,
-            find_media=_media_finder(export) if include_attachments else None,
+            find_media=media_finder(export) if include_attachments else None,
             account=result.account,
         )
         del messages
@@ -241,20 +241,6 @@ def run_pipeline(
             attachments_copied=result.total_attachments_copied,
         )
     return result
-
-
-def _media_finder(export: ExtractedExport) -> FindMedia:
-    owner: dict[str, str | None] = {}
-
-    def find(part: MMSPart) -> Media | None:
-        member = export.find_media(part.data_path, part.filename)
-        size = export.media_size(member) if member else 0
-        # When two pictures come to the same name, the export holds only the first.
-        if not size or owner.setdefault(member, part.data_path) != part.data_path:
-            return None
-        return Media(member, size)
-
-    return find
 
 
 def _leave_out(conversion: ConversionResult, chats: frozenset[str], account: Account) -> None:
