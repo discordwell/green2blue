@@ -9,6 +9,7 @@ from __future__ import annotations
 import platform
 import sys
 from collections import Counter
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -285,14 +286,25 @@ def _step_country_detection(export_path: Path) -> str:
 
 def _detect_country(export_path: Path) -> str:
     """Pre-scan phone numbers and try to detect the country."""
+    return _country_of(_sample_numbers(export_path))
+
+
+def detect_country(messages: Iterable[object]) -> str:
+    """The country most numbers of these messages belong to."""
+    from green2blue.converter.phone import is_alphanumeric_sender
+
+    addresses = (getattr(msg, "address", "") for msg in messages)
+    numbers = dict.fromkeys(a for a in addresses if a and not is_alphanumeric_sender(a))
+    return _country_of(list(numbers)[:200])
+
+
+def _country_of(numbers: list[str]) -> str:
     from green2blue.converter.phone import (
         _CALLING_CODE_TO_COUNTRY,
         COUNTRY_RULES,
         normalize_phone,
     )
     from green2blue.exceptions import PhoneNormalizationError
-
-    numbers = _sample_numbers(export_path)
 
     if not numbers:
         return "US"

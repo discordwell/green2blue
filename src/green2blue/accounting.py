@@ -16,6 +16,7 @@ class LeftOut(Enum):
     REPEATED = "Twice in the export"
     EMPTY = "Empty, or never downloaded on the Android phone"
     UNREADABLE = "Damaged line in the export"
+    CHOSEN = "Left out by you"
 
 
 @dataclass
@@ -42,6 +43,15 @@ class Account:
         examples = self.examples.setdefault(reason, [])
         if example and len(examples) < _EXAMPLES:
             examples.append(example)
+
+    def count_file(self, mime_type: str | None) -> None:
+        kind = (mime_type or "").split("/", 1)[0]
+        if kind == "image":
+            self.photos += 1
+        elif kind == "video":
+            self.videos += 1
+        else:
+            self.files += 1
 
     @property
     def balanced(self) -> bool:
