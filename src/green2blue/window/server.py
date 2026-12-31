@@ -86,7 +86,9 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         session = self.server.session
         actions = {
-            "/api/look": lambda b: session.look_into(b["path"], b.get("country")),
+            "/api/look": lambda b: session.look_into(
+                b["path"], b.get("country"), b.get("passphrase")
+            ),
             "/api/unlock": lambda b: session.unlock(b["backup"], b["password"]),
             "/api/start": lambda b: session.start(
                 b["export"], b["backup"], b["country"], b["leave_out"]
@@ -126,6 +128,7 @@ class _Handler(BaseHTTPRequestHandler):
             result, status = action(body) or {}, HTTPStatus.OK
         except Green2BlueError as e:
             result, status = {"error": str(e), "hint": e.hint}, HTTPStatus.CONFLICT
+            result["kind"] = type(e).__name__
         except Exception as e:
             logger.exception("%s failed", self.path)
             result = {"error": "Something unexpected went wrong.", "hint": repr(e)}

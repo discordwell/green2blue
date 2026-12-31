@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from green2blue.exceptions import Green2BlueError, WrongPasswordError
+from green2blue.exceptions import Green2BlueError, PassphraseNeededError, WrongPasswordError
 from green2blue.ios import undo
 from green2blue.ios.backup import BackupInfo, get_backup_dirs, scan_backups
 from green2blue.ios.crypto import EncryptedBackup
@@ -69,6 +69,7 @@ class Session:
         self._previews: dict[tuple[str, float], Preview] = {}
         self._extra: list[Path] = []
         self._passwords: dict[str, str] = {}
+        self._passphrases: dict[str, str] = {}
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self.recovered: list[str] = []
@@ -88,12 +89,17 @@ class Session:
             "job": self.job.__dict__,
         }
 
-    def look_into(self, path: str, country: str | None = None) -> dict[str, object]:
+    def look_into(
+        self, path: str, country: str | None = None, passphrase: str | None = None
+    ) -> dict[str, object]:
         """Read an export and say what is in it."""
         file = self._known_export(path)
+        passphrase = passphrase or self._passphrases.get(path)
         key = (str(file), file.stat().st_mtime)
         if key not in self._previews or (country and self._previews[key].country != country):
-            self._previews[key] = preview(file, country)
+            self._previews[key] = preview(file, country, passphrase)
+            if passphrase:
+                self._passphrases[path] = passphrase
         seen = self._previews[key]
         return self._describe_file(file) | {
             "account": seen.account.as_dict(),
@@ -108,6 +114,8 @@ class Session:
         self._extra.insert(0, path)
         try:
             return self.look_into(str(path))
+        except PassphraseNeededError:
+            raise
         except Exception:
             self._extra.remove(path)
             raise
@@ -141,6 +149,7 @@ class Session:
                 country=country,
                 password=self._passwords.get(backup),
                 leave_out_chats=frozenset(leave_out),
+                export_passphrase=self._passphrases.get(export),
                 progress_callback=progress,
             ).account.as_dict()
 
@@ -218,6 +227,7 @@ class Session:
             "name": path.name,
             "folder": path.parent.name,
             "size": stat.st_size if path.is_file() else 0,
+            "locked": path.suffix.lower() == ".ssef",
             "modified": int(stat.st_mtime),
         }
 

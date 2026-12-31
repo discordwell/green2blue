@@ -81,9 +81,9 @@ def looks_like_export(path: Path) -> bool:
         return False
 
 
-def preview(path: Path, country: str | None = None) -> Preview:
+def preview(path: Path, country: str | None = None, passphrase: str | None = None) -> Preview:
     """Read an export the way the move will, without writing anything."""
-    with open_export_zip(path) as export:
+    with open_export_zip(path, passphrase) as export:
         account = Account()
         messages = list(
             parse_lines(export.lines(), lambda _line, _why: account.leave_out(LeftOut.UNREADABLE))

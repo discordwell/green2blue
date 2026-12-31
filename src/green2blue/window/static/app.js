@@ -7,7 +7,7 @@ const steps = document.getElementById("steps");
 const DAY = 86400;
 
 // What the person chose. Everything else comes from the program.
-const chosen = { screen: "app", way: null, export: null, backup: null, unlocked: false, leaveOut: new Set(), find: "" };
+const chosen = { screen: "app", way: null, export: null, backup: null, unlocked: false, leaveOut: new Set(), find: "", locked: false, file: null };
 let world = { system: "mac", exports: [], backups: [], job: { state: "idle" }, access: "ok" };
 let problem = null;
 let busy = false;
@@ -171,6 +171,12 @@ function foundExports() {
   if (file) return `<div class="box"><p><strong>${text(file.name)}</strong></p>
     <p>${some(file.account.messages, "message")} and ${some(filesIn(file.account), "picture")} from ${month(file.first)} to ${month(file.last)}, in ${some(file.account.chats, "conversation")}.</p></div>`;
   if (busy) return `<p class="wait" role="status">Reading the file</p>`;
+  if (chosen.locked) {
+    const locked = world.exports.find((e) => e.path === chosen.file) ?? world.exports[0];
+    return `<div class="box"><p><strong>${text(locked?.name)}</strong><br>This file is locked. The passphrase was chosen in the app on the old phone.</p>
+    <form data-form="passphrase"><label>Passphrase of the file<input type="password" name="passphrase" required autocomplete="off"></label><button class="go">Open</button>${problem ? `<p class="bad" role="alert">${text(problem.message)}</p>` : ""}</form>
+    <div>${link("Take another file", "other")}</div></div>`;
+  }
   const choose = `<label class="file">Choose the file<input type="file" accept=".zip,.ssef"></label>`;
   if (!world.exports.length) return `<div class="box"><p class="wait" role="status">Waiting for the file in Downloads or on the desktop</p>${choose}</div>`;
   return world.exports.slice(0, 3).map((e, i) => `<div class="box"><p>Found: <strong>${text(e.name)}</strong><br><span class="quiet">${e.size ? `${size(e.size)}, ` : ""}${text(e.folder)}, ${when(e.modified)}</span></p>
@@ -210,7 +216,7 @@ function notTaken(a) {
 async function ask(path, body) {
   const response = await fetch(`/api/${path}`, { method: body === undefined ? "GET" : "POST", headers: { "X-Token": token }, body: body instanceof Blob ? body : body && JSON.stringify(body) });
   const answer = await response.json();
-  if (!response.ok) throw Object.assign(new Error(answer.error), { hint: answer.hint });
+  if (!response.ok) throw Object.assign(new Error(answer.error), { hint: answer.hint, kind: answer.kind });
   return answer;
 }
 
@@ -232,7 +238,7 @@ function draw(move = false) {
     field.dataset.picture = picture;
     field.innerHTML = pictures[picture]({ system: world.system, name: text(backup()?.name ?? "iPhone") });
   }
-  const html = screen.words() + (problem && chosen.screen !== "backup" ? `<div role="alert"><p class="bad">${text(problem.message)}</p>${problem.hint ? `<p>${text(problem.hint)}</p>` : ""}</div>` : "");
+  const html = screen.words() + (problem && chosen.screen !== "backup" && !chosen.locked ? `<div role="alert"><p class="bad">${text(problem.message)}</p>${problem.hint ? `<p>${text(problem.hint)}</p>` : ""}</div>` : "");
   if (html === shown) return;
   // Keep what the person is typing or has opened while the page refreshes itself.
   const typed = words.querySelector("input[type=password]")?.value;
@@ -268,15 +274,26 @@ async function refresh() {
   draw();
 }
 
-const take = (work) => attempt(async () => { busy = true; draw(); chosen.export = await work(); chosen.leaveOut.clear(); chosen.find = ""; });
+// A file that the app locked is asked about again with its passphrase.
+const take = (work) => attempt(async () => {
+  busy = true;
+  draw();
+  try { chosen.export = await work(); } catch (error) {
+    if (error.kind === "PassphraseNeededError") { chosen.locked = true; return; }
+    throw error;
+  }
+  chosen.locked = false;
+  chosen.leaveOut.clear();
+  chosen.find = "";
+});
 
 const acts = {
   next: () => show(screens[chosen.screen].next),
   to: (screen) => show(screen),
   step: (n) => show(n === "1" ? "bring" : "backup"),
   way: (way) => { chosen.way = way; draw(); },
-  look: (i) => take(() => ask("look", { path: world.exports[i].path })),
-  other: () => { chosen.export = null; draw(); },
+  look: (i) => { chosen.file = world.exports[i].path; take(() => ask("look", { path: chosen.file })); },
+  other: () => { chosen.export = null; chosen.locked = false; draw(); },
   open: (what) => ask("open", { what }),
   move: () => attempt(() => ask("start", { export: chosen.export.path, backup: backup().path, country: chosen.export.country, leave_out: [...chosen.leaveOut] })),
   stop: () => ask("stop", {}),
@@ -294,8 +311,9 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("submit", (event) => {
   event.preventDefault();
-  const password = new FormData(event.target).get("password");
-  attempt(async () => { await ask("unlock", { backup: backup().path, password }); show("ready"); });
+  const given = Object.fromEntries(new FormData(event.target));
+  if (given.passphrase) return take(() => ask("look", { path: chosen.file ?? world.exports[0].path, passphrase: given.passphrase }));
+  attempt(async () => { await ask("unlock", { backup: backup().path, password: given.password }); show("ready"); });
 });
 
 document.addEventListener("input", (event) => {
@@ -316,7 +334,12 @@ document.addEventListener("change", (event) => {
   } else if (event.target.type === "file") drop(event.target.files[0]);
 });
 
-const drop = (file) => file && take(() => ask(`drop?name=${encodeURIComponent(file.name)}`, file));
+function drop(file) {
+  if (!file) return;
+  chosen.file = null;
+  take(() => ask(`drop?name=${encodeURIComponent(file.name)}`, file));
+}
+
 document.addEventListener("dragover", (event) => { event.preventDefault(); words.classList.toggle("drop", chosen.screen === "bring"); });
 document.addEventListener("dragleave", () => words.classList.remove("drop"));
 document.addEventListener("drop", (event) => { event.preventDefault(); words.classList.remove("drop"); if (chosen.screen === "bring") drop(event.dataTransfer.files[0]); });
