@@ -23,6 +23,8 @@ export const pictures = {
       <p class="pill no">Wipe Messages</p></div>`, "two"),
     phone(`<b>Downloads</b><p class="entry" style="margin-top:150px">messages.zip</p><p class="pill hit">Save${dot(3)}</p>`, "two")),
 
+  file: () => scene(laptop("<b>messages.zip</b>")),
+
   airdrop: () => scene(
     phone(`<b>Files</b><p class="pill">messages.zip${dot(1)}</p><p class="pill">Share</p><p class="pill hit">Quick Share${dot(2)}</p><p class="pill">Your Mac${dot(3)}</p>`, "two"),
     laptop("messages.zip")),

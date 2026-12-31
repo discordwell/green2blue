@@ -29,9 +29,9 @@ Your computer will object, because green2blue has no paid certificate from Apple
 ## Move your texts
 
 1. **On the Android phone:** install [SMS Import / Export](https://f-droid.org/packages/com.github.tmo1.sms_ie/), export your messages and copy the file to your computer.
-2. **With the iPhone:** connect it to the computer. In Finder on a Mac, or Apple Devices or iTunes on Windows, turn on **Encrypt local backup**, choose a password and click **Back Up Now**.
+2. **With the iPhone:** connect it to the computer. In Finder on a Mac, or Apple Devices or iTunes on Windows, turn on **Encrypt local backup**, choose a password and click **Back Up Now**. The restore in step 4 sets the iPhone back to this moment, so do the steps in one go.
 3. **In green2blue:** choose the file and the backup. If you change your mind, green2blue puts the backup back as it was.
-4. **With the iPhone again:** click **Restore Backup**. This sets the iPhone back to the moment of the backup, so make the backup right before.
+4. **With the iPhone again:** turn off **Find My iPhone** in its settings, then click **Restore Backup** on the computer.
 
 ---
 

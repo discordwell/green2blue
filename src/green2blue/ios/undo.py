@@ -243,11 +243,29 @@ def undo_points(backup_path: Path | None = None) -> list[UndoPoint]:
 
 
 def last_run(backup_path: Path) -> UndoPoint | None:
-    """The finished run this backup still carries, if there is one."""
+    """The newest finished run that this backup still carries."""
+    return next(iter(runs_in(backup_path)), None)
+
+
+def runs_in(backup_path: Path) -> list[UndoPoint]:
+    """The finished runs this backup still carries, the newest first.
+
+    Each run started from what the one before it had left. A backup that was made
+    again carries none of them.
+    """
+    runs: list[UndoPoint] = []
     for point in undo_points(backup_path):
-        if point.state == "done":
-            return point if point.can_undo else None
-    return None
+        if point.state != "done":
+            continue
+        fits = (
+            point.can_undo
+            if not runs
+            else runs[-1].before["Manifest.db"] == point.after.get("Manifest.db")
+        )
+        if not fits:
+            break
+        runs.append(point)
+    return runs
 
 
 def recover_interrupted() -> list[UndoPoint]:

@@ -295,8 +295,12 @@ def _require_space(backup: BackupInfo, work: WorkingCopy, media: int) -> None:
     free = shutil.disk_usage(backup.path).free
     if free < needed:
         raise NotEnoughSpaceError(
-            f"This needs {needed / 1e9:.1f} GB of free space, and {free / 1e9:.1f} GB are free."
+            f"There is not enough space: {_size(needed)} are needed, {_size(free)} are free."
         )
+
+
+def _size(count: int) -> str:
+    return f"{count / 1e9:.1f} GB" if count >= 1e9 else f"{max(1, count // 1_000_000)} MB"
 
 
 def _write_messages(

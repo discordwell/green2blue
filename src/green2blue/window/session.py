@@ -88,6 +88,8 @@ class Session:
     # What the page shows
 
     def state(self) -> dict[str, object]:
+        # Read first: a copy that ends now is then not reported before the backup shows it.
+        job = dict(self.job.__dict__)
         backups, access = self._backups()
         return {
             "system": self.places.system,
@@ -95,7 +97,7 @@ class Session:
             "exports": [self._describe_file(p) for p in self._exports()],
             "access": access,
             "backups": [self._describe_backup(b) for b in backups],
-            "job": self.job.__dict__,
+            "job": job,
         }
 
     def look_into(
@@ -113,12 +115,17 @@ class Session:
             except (ExportError, zipfile.BadZipFile, zlib.error, EOFError, OSError) as e:
                 logger.warning("Cannot read %s: %s", file.name, e)
                 raise Green2BlueError(
-                    "This is not the file from the old phone, or it did not arrive whole.",
+                    "This is not the file from the old phone, or it is incomplete.",
                     hint="Nothing was changed. Save it again on the old phone and bring it here.",
                 ) from e
             if passphrase:
                 self._passphrases[path] = passphrase
         seen = self._previews[key]
+        if not seen.account.messages:
+            raise Green2BlueError(
+                "There are no messages in this file.",
+                hint="Allow messages and contacts in the app on the old phone and export again.",
+            )
         return self._describe_file(file) | {
             "account": seen.account.as_dict(),
             "country": seen.country,
@@ -185,8 +192,8 @@ class Session:
             self._thread.join()
 
     def undo(self, backup: str) -> None:
-        point = undo.last_run(self._known_backup(backup).path)
-        if point is not None:
+        """Take out everything that green2blue put into this backup."""
+        for point in undo.runs_in(self._known_backup(backup).path):
             point.undo()
         self.job = Job()
 
@@ -257,9 +264,12 @@ class Session:
             "modified": int(stat.st_mtime),
         }
 
-    @staticmethod
-    def _describe_backup(info: BackupInfo) -> dict[str, object]:
-        used = undo.last_run(info.path)
+    def _describe_backup(self, info: BackupInfo) -> dict[str, object]:
+        runs = undo.runs_in(info.path)
+        moved = None
+        if runs:
+            total = sum(int(run.summary.get("messages", 0)) for run in runs)
+            moved = {"messages": total, "runs": len(runs), "last": runs[0].summary}
         return {
             "path": str(info.path),
             "name": info.device_name,
@@ -267,7 +277,8 @@ class Session:
             "encrypted": info.is_encrypted,
             "finished": info.is_finished,
             "made": info.date,
-            "moved": used.summary if used else None,
+            "moved": moved,
+            "unlocked": str(info.path) in self._passwords,
         }
 
 

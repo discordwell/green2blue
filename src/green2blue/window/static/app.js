@@ -28,6 +28,7 @@ const size = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Ma
 const inWords = new Intl.ListFormat("en-GB");
 const contents = (a) => inWords.format([[a.messages, "message"], [a.photos, "picture"], [a.videos, "video"], [a.files, "other file"]].filter(([n], i) => n || !i).map(([n, one]) => some(n, one)));
 const between = (first, last) => (month(first) === month(last) ? `in ${month(first)}` : `from ${month(first)} to ${month(last)}`);
+const shortMonth = (unix) => new Date(unix * 1000).toLocaleDateString("en-US", { month: "short", year: "numeric" });
 const month = (unix) => new Date(unix * 1000).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
 function when(unix) {
@@ -36,7 +37,7 @@ function when(unix) {
   const nights = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(day).setHours(0, 0, 0, 0)) / 864e5);
   if (nights === 0) return `today at ${time}`;
   if (nights === 1) return `yesterday at ${time}`;
-  return day.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  return `on ${day.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}`;
 }
 
 const madeAt = (backup) => Date.parse(`${backup.made.replace(" ", "T")}Z`) / 1000;
@@ -52,21 +53,21 @@ const screens = {
     <h1>Get the free app on the old phone</h1>
     <p>This copies your texts to the iPhone. The old phone keeps everything.</p>
     ${list("Point the old phone’s camera at the square and open the page.", "Tap <b>Download APK</b>. That is the app. Open it and tap <b>Install</b>.", "If the phone asks, allow the browser to install apps.")}
-    <details><summary>The phone refuses</summary>
-      <p>On the old phone open <b>Settings</b>, <b>Apps</b>, <b>SMS Import / Export</b>. Tap the three dots at the top and then <b>Allow restricted settings</b>.</p>
-    </details>
     ${actions(go("The app is installed", "next"), link("I already have the file", "to:bring"))}` },
 
   save: { step: 1, picture: "save", next: "bring", words: () => `
     <h1>Save the messages on the old phone</h1>
     ${list("Open <b>SMS Import / Export</b>. Allow messages and contacts.", "Tap <b>Export Messages</b> and nothing else. <b>Wipe Messages</b> would delete them.", "Choose <b>Downloads</b> and tap <b>Save</b>. Wait until it says <b>exported</b>.")}
+    <details><summary>The phone does not allow messages</summary>
+      <p>On the old phone open <b>Settings</b>, <b>Apps</b>, <b>SMS Import / Export</b>. Tap the three dots at the top and then <b>Allow restricted settings</b>.</p>
+    </details>
     <details><summary>The app warns about restricted messages</summary>
       <p>The phone hides encrypted chats from other apps. Let the app be the messaging app for a moment:</p>
       ${list("Turn on airplane mode, so that no text is missed.", "In the app, tap <b>Set default SMS app</b> and choose <b>SMS Import / Export</b>.", "Tap <b>Export Messages</b> again.", "Set <b>Messages</b> back as the SMS app. Turn off airplane mode.")}
     </details>
     ${actions(go("It says exported", "next"), link("Back", "to:app"))}` },
 
-  bring: { step: 1, picture: () => ways()[chosen.way ?? Object.keys(ways())[0]].picture, words: () => {
+  bring: { step: 1, picture: () => (chosen.export || world.exports.length ? "file" : ways()[chosen.way ?? Object.keys(ways())[0]].picture), words: () => {
     const way = chosen.way ?? Object.keys(ways())[0];
     const how = `<div class="ways">${Object.entries(ways()).map(([key, w]) => `<button class="second" data-act="way:${key}" aria-pressed="${key === way}">${w.name}</button>`).join("")}</div>
     ${ways()[way].note ? `<p>${ways()[way].note}</p>` : ""}
@@ -82,14 +83,15 @@ const screens = {
 
   access: { step: 2, picture: "access", words: () => `
     <h1>Let green2blue read the backups</h1>
-    <p>The Mac protects iPhone backups. It asks you first.</p>
+    <p>The Mac protects iPhone backups. You have to allow green2blue to read them.</p>
     ${list("Open the settings and scroll down to <b>Full Disk Access</b>.", "Turn on <b>green2blue</b>. If it is missing, click <b>+</b> and choose it.", "Quit green2blue and open it again.")}
     ${actions(`<button class="go" data-act="open:access">Open the settings</button>`, link("Back", "to:bring"))}` },
 
   backup: { step: 2, picture: "backup", words: () => `
     <h1>Back up the iPhone</h1>
-    ${list(`Connect the iPhone by cable and tap <b>Trust</b> on it. Open <b>${program()}</b> and click the iPhone.`, "Tick <b>Encrypt local backup</b> and choose a password for it. Write it down, nobody can find it out again.", "The backup may start by itself. If not, click <b>Back Up Now</b>. The iPhone asks for its code.")}
+    ${list(`Connect the iPhone by cable and tap <b>Trust</b> on it. Open <b>${program()}</b> and click the iPhone.`, "Tick <b>Encrypt local backup</b> and choose a password for it. Write it down. Nobody can recover it for you.", "The backup may start by itself. If not, click <b>Back Up Now</b>. The iPhone asks for its code.")}
     ${foundBackup()}
+    ${world.system === "windows" ? "<p>No Apple Devices on this computer? Get it from the Microsoft Store, or use iTunes.</p>" : ""}
     ${actions(`<button class="second" data-act="open:phone">Open ${program()}</button>`, link("Back", "to:bring"))}` },
 
   ready: { step: 3, picture: "before", words: () => {
@@ -98,10 +100,10 @@ const screens = {
     const rest = Object.fromEntries(["messages", "photos", "videos", "files"].map((key) => [key, file.account[key] - sum(left, key)]));
     return `<h1>${contents(rest)} go into the backup of ${text(to.name)}</h1>
     <p>You can take them out again afterwards.</p>
-    ${to.moved ? `<div class="box warn"><p>This backup already holds ${some(to.moved.messages, "message")} from the old phone. They are not added twice.</p></div>` : ""}
+    ${to.moved ? `<div class="box warn"><p>This backup already holds ${some(to.moved.messages, "message")} from the old phone. They are not added twice.</p><p>${link("Take them out again", "undo")}</p></div>` : ""}
     <details><summary>Leave conversations out</summary>
-      ${file.chats.length > 8 ? `<p class="find"><input type="search" name="find" placeholder="Find a name" aria-label="Find a name" value="${text(chosen.find)}">${link("Take none", "keep:none")}${link("Take all", "keep:all")}</p>` : ""}
-      <ul class="chats">${file.chats.map((c, i) => !c.name.toLowerCase().includes(chosen.find.toLowerCase()) ? "" : `<li><label><input type="checkbox" name="chat${i}" data-chat="${i}" ${chosen.leaveOut.has(c.key) ? "" : "checked"}><span dir="auto">${text(c.name)}</span><span class="quiet">${number(c.messages)}</span></label></li>`).join("")}</ul>
+      ${file.chats.length > 8 ? `<p class="find"><input type="search" name="find" placeholder="Find a name" aria-label="Find a name" value="${text(chosen.find)}">${link("Untick all", "keep:none")}${link("Tick all", "keep:all")}</p>` : ""}
+      <ul class="chats">${file.chats.map((c, i) => !isShown(c) ? "" : `<li><label><input type="checkbox" name="chat${i}" data-chat="${i}" ${chosen.leaveOut.has(c.key) ? "" : "checked"}><span dir="auto">${text(c.name)}</span><span class="quiet">${number(c.messages)}, ${shortMonth(c.last)}</span></label></li>`).join("")}</ul>
     </details>
     <details><summary>Numbers without a country code: ${text(COUNTRIES[file.country] ?? file.country)}</summary>
       <label>They belong to
@@ -126,18 +128,17 @@ const screens = {
     ${actions(go("Try again", "to:ready"))}`; } },
 
   moved: { step: 3, picture: "arrived", next: "findmy", words: () => {
-    const a = world.job.account?.messages === undefined ? backup().moved : world.job.account;
-    return `<h1>${some(a.messages, "message")} ${a.messages === 1 ? "is" : "are"} in the backup</h1>
+    const { messages, runs, last: a } = backup().moved;
+    return `<h1>${some(messages, "message")} ${messages === 1 ? "is" : "are"} in the backup</h1>
     <p>They are not on the iPhone yet. Two steps are left.</p>
-    <table class="count"><tbody>
-      <tr><td>Conversations</td><td>${number(a.chats)}</td></tr>
-      <tr><td>Groups among them</td><td>${number(a.groups)}</td></tr>
-      <tr><td>Pictures</td><td>${number(a.photos)}</td></tr>
-      ${a.videos ? `<tr><td>Videos</td><td>${number(a.videos)}</td></tr>` : ""}
-      ${a.files ? `<tr><td>Other files</td><td>${number(a.files)}</td></tr>` : ""}
-    </tbody></table>
-    ${notTaken(a)}
-    ${actions(go("Go on to the iPhone", "next"), link("Take the messages out again", "undo"))}`; } },
+    ${runs > 1 ? `<p>${a.messages ? `${some(a.messages, "message")} came in this time:` : "Nothing new came in this time."}</p>` : ""}
+    ${a.messages ? details(a) : ""}
+    ${actions(go("Go on to the iPhone", "next"), link("Take the messages out again", "undo"), link("Start again", "again"))}`; } },
+
+  renewed: { step: 2, picture: "backup", words: () => `
+    <h1>This backup is new and does not have your messages yet</h1>
+    <p>The iPhone was backed up again after the copy. That is fine. Copy the messages once more.</p>
+    ${actions(go("Copy them again", "to:ready"))}` },
 
   undone: { step: 3, picture: "before", words: () => `
     <h1>The messages are out of the backup again</h1>
@@ -156,17 +157,19 @@ const screens = {
     return `<h1>Restore the backup to the iPhone</h1>
     <p>The iPhone becomes as it was ${when(madeAt(backup()))}. Anything newer on it is gone.</p>
     ${list(`Open <b>${program()}</b> and click the iPhone.`, "Click <b>Restore Backup</b>.", `Choose <b>${text(backup().name)}</b>, the newest one, and type the password of the backup.`, "Click <b>Restore</b>. Leave the cable in until the iPhone has started again and the sync has ended.")}
+    <p>Do not click <b>Back Up Now</b> before that. Leave Messages in iCloud off until you have seen the old messages.</p>
     ${actions(go("The iPhone has started again", "next"), `<button class="second" data-act="open:phone">Open ${program()}</button>`, link("Back", "to:findmy"))}`; } },
 
   after: { step: 3, picture: "messages", words: () => `
     <h1>Open Messages on the iPhone</h1>
-    ${list("The old conversations are there. A large history takes a while to appear.", "Turn <b>Find My iPhone</b> on again, and the theft protection if you turned it off.", "Names are missing? Add the account of the old phone: <b>Settings</b>, <b>Apps</b>, <b>Contacts</b>, <b>Contacts Accounts</b>.")}
+    ${list("Look for a few old conversations. A large history takes a while to appear. Keep the old phone until you have found them.", "Turn <b>Find My iPhone</b> on again, and the theft protection if you turned it off.", "Names are missing? Add the account of the old phone: <b>Settings</b>, <b>Apps</b>, <b>Contacts</b>, <b>Contacts Accounts</b>.")}
     <details><summary>The old messages disappear again</summary>
       <p>iCloud has replaced them. Open <b>Settings</b>, your name, <b>iCloud</b>, <b>Messages</b> and turn it off. Then restore the backup once more.</p>
     </details>
     ${actions(link("Back", "to:restore"), link("Start again", "again"))}` },
 };
 
+const isShown = (chat) => chat.name.toLowerCase().includes(chosen.find.toLowerCase());
 const sum = (rows, key) => rows.reduce((n, row) => n + row[key], 0);
 
 function ways() {
@@ -214,7 +217,7 @@ function foundBackup() {
   const old = Date.now() / 1000 - madeAt(b) > 2 * DAY;
   const others = world.backups.length > 1 ? `<label>Backup<select data-backup>${world.backups.map((o) => `<option value="${text(o.path)}" ${o === b ? "selected" : ""}>${text(o.name)}, ${when(madeAt(o))}</option>`).join("")}</select></label>` : "";
   return `<div class="box ${old ? "warn" : ""}">${about}${others}
-    ${old ? "<p>Better make a new backup now. What came to the iPhone after this one would be gone.</p>" : ""}
+    ${old ? "<p>This backup is old. Make a new one, or you lose everything newer on the iPhone.</p>" : ""}
     <form data-form="unlock"><label>Password of the backup<input type="password" name="password" required autocomplete="off"></label><button class="go">Go on</button>${problem ? `<p class="bad" role="alert">${text(problem.message)}</p>` : ""}</form></div>`;
 }
 
@@ -228,6 +231,17 @@ function timeLeft(job) {
   return minutes < 1 ? "Less than a minute left" : `About ${some(minutes, "minute")} left`;
 }
 
+function details(a) {
+  return `<table class="count"><tbody>
+    <tr><td>Conversations</td><td>${number(a.chats)}</td></tr>
+    <tr><td>Groups among them</td><td>${number(a.groups)}</td></tr>
+    <tr><td>Pictures</td><td>${number(a.photos)}</td></tr>
+    ${a.videos ? `<tr><td>Videos</td><td>${number(a.videos)}</td></tr>` : ""}
+    ${a.files ? `<tr><td>Other files</td><td>${number(a.files)}</td></tr>` : ""}
+  </tbody></table>
+  ${notTaken(a)}`;
+}
+
 function notTaken(a) {
   const yours = a.left_out.find((r) => r.reason === "Left out by you")?.count ?? 0;
   const rows = a.left_out.filter((r) => r.reason !== "Left out by you").map((r) => [r.reason, r.count]);
@@ -235,7 +249,7 @@ function notTaken(a) {
   if (a.files_damaged) rows.push(["Pictures that arrived damaged", a.files_damaged]);
   const others = rows.reduce((n, [, count]) => n + count, 0);
   return `${yours ? `<p>${some(yours, "message")} left out by you.</p>` : ""}${!others ? (yours ? "" : "<p>Nothing was left out.</p>")
-    : `<details><summary>${number(others)} not taken, and why</summary><table class="count"><tbody>${rows.map(([why, n]) => `<tr><td>${text(why)}</td><td>${number(n)}</td></tr>`).join("")}</tbody></table></details>`}`;
+    : `<details><summary>${some(others, "item")} not copied, and why</summary><table class="count"><tbody>${rows.map(([why, n]) => `<tr><td>${text(why)}</td><td>${number(n)}</td></tr>`).join("")}</tbody></table></details>`}`;
 }
 
 async function ask(path, body) {
@@ -252,6 +266,19 @@ async function attempt(work) {
   await refresh();
 }
 
+// What was chosen survives a reload of the page. The program keeps the password.
+function remember() {
+  sessionStorage.setItem("chosen", JSON.stringify({ screen: chosen.screen, backup: chosen.backup, file: chosen.export?.path, country: chosen.export?.country, leaveOut: [...chosen.leaveOut] }));
+}
+async function recall() {
+  const before = JSON.parse(sessionStorage.getItem("chosen") ?? "{}");
+  chosen.backup = before.backup ?? world.backups.find((b) => b.moved)?.path ?? null;
+  if (!before.file) return null;
+  try { chosen.export = await ask("look", { path: before.file, country: before.country }); } catch { return null; }
+  chosen.leaveOut = new Set(before.leaveOut);
+  return before.screen;
+}
+
 let shown = "";
 function draw(move = false) {
   const screen = screens[chosen.screen];
@@ -265,6 +292,7 @@ function draw(move = false) {
   }
   const alert = problem && chosen.screen !== "backup" && !chosen.locked ? `<div role="alert" class="box warn"><p class="bad">${text(problem.message)}</p>${problem.hint ? `<p>${text(problem.hint)}</p>` : ""}</div>` : "";
   const html = closed ? CLOSED : screen.words().replace("</h1>", `</h1>${alert}`);
+  remember();
   if (html === shown) return;
   // Keep what the person is typing or has opened while the page refreshes itself.
   const typed = words.querySelector("input[type=password]")?.value;
@@ -286,6 +314,7 @@ function draw(move = false) {
 function show(screen) {
   if (screen === "backup" && world.access === "denied") screen = "access";
   if (screen === "ready" && !chosen.export) screen = "bring";
+  if (screen === "ready" && !backup()?.unlocked) screen = "backup";
   problem = null;
   chosen.screen = screen;
   shown = "";
@@ -301,6 +330,7 @@ async function refresh() {
   if (state === "running" && chosen.screen !== "moving") return show("moving");
   if (chosen.screen === "moving" && state !== "running") return show(state === "done" ? "moved" : "stopped");
   if (chosen.screen === "access" && world.access === "ok") return show("backup");
+  if (["moved", "findmy", "restore"].includes(chosen.screen) && !backup()?.moved) return show("renewed");
   draw();
 }
 
@@ -328,8 +358,11 @@ const acts = {
   move: () => attempt(() => ask("start", { export: chosen.export.path, backup: backup().path, country: chosen.export.country, leave_out: [...chosen.leaveOut] })),
   stop: () => ask("stop", {}),
   undo: () => attempt(async () => { await ask("undo", { backup: backup().path }); show("undone"); }),
-  keep: (which) => { chosen.leaveOut = new Set(which === "none" ? chosen.export.chats.map((c) => c.key) : []); draw(); },
-  again: () => { chosen.export = null; show("app"); },
+  keep: (which) => {
+    for (const chat of chosen.export.chats.filter(isShown)) which === "none" ? chosen.leaveOut.add(chat.key) : chosen.leaveOut.delete(chat.key);
+    draw();
+  },
+  again: () => { chosen.export = null; chosen.backup = null; chosen.leaveOut.clear(); show("app"); },
 };
 
 document.addEventListener("click", (event) => {
@@ -343,7 +376,7 @@ document.addEventListener("submit", (event) => {
   event.preventDefault();
   const given = Object.fromEntries(new FormData(event.target));
   if (given.passphrase) return take(() => ask("look", { path: chosen.file ?? world.exports[0].path, passphrase: given.passphrase }));
-  attempt(async () => { await ask("unlock", { backup: backup().path, password: given.password }); show("ready"); });
+  attempt(async () => { await ask("unlock", { backup: backup().path, password: given.password }); world = await ask("state"); show("ready"); });
 });
 
 document.addEventListener("input", (event) => {
@@ -377,5 +410,7 @@ document.addEventListener("drop", (event) => { event.preventDefault(); words.cla
 addEventListener("pagehide", () => fetch("/api/goodbye", { method: "POST", keepalive: true, headers: { "X-Token": token } }));
 
 world = await ask("state");
-show(world.job.state === "running" ? "moving" : world.backups[0]?.moved ? "moved" : world.exports.length && !world.demo ? "bring" : "app");
+const before = await recall();
+show(world.job.state === "running" ? "moving" : before && !["moving", "stopped"].includes(before) ? before
+  : backup()?.moved ? "moved" : world.exports.length && !world.demo ? "bring" : "app");
 setInterval(() => { if (!busy) refresh(); }, 1000);

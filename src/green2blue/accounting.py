@@ -14,7 +14,7 @@ _EXAMPLES = 5
 class LeftOut(Enum):
     """Why a message was not taken over. The values are read by the user."""
 
-    ALREADY_THERE = "Already on the iPhone"
+    ALREADY_THERE = "Already in the backup"
     REPEATED = "Twice in the file"
     EMPTY = "Empty, or never downloaded on the Android phone"
     DRAFT = "Draft that was never sent"

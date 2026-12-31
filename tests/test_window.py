@@ -71,7 +71,13 @@ def test_the_whole_way(window):
 
     assert job["state"] == "done"
     assert job["account"]["messages"] == file["account"]["messages"] - left["messages"]
-    assert ask(window, "state")["backups"][0]["moved"] == job["account"]
+    assert ask(window, "state")["backups"][0]["moved"]["last"] == job["account"]
+
+    ask(window, "start", move | {"leave_out": []})
+    again = finish(window)
+    moved = ask(window, "state")["backups"][0]["moved"]
+    assert again["account"]["messages"] == left["messages"]
+    assert (moved["messages"], moved["runs"]) == (file["account"]["messages"], 2)
 
     ask(window, "undo", {"backup": backup})
     assert ask(window, "state")["backups"][0]["moved"] is None

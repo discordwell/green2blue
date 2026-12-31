@@ -116,7 +116,7 @@ class BackupInUseError(BackupError):
 class NotEnoughSpaceError(BackupError):
     """The disk is too full for the messages and pictures."""
 
-    hint = "Free some space on this disk and try again. Nothing was changed."
+    hint = "Free some space on this disk and try again."
 
 
 class EncryptedBackupError(BackupError):

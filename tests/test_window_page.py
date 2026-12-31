@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from green2blue.ios.backup import get_sms_db_path
 from green2blue.testing.sample import make_android_export, make_iphone_backup
 from green2blue.window.server import WindowServer
 from green2blue.window.session import Places, Session
@@ -69,7 +70,28 @@ def test_taking_the_messages_out_after_a_reload(page):
     page.get_by_role("button", name="Take the messages out again").click()
     headline(page, "out of the backup again")
     page.get_by_role("button", name="Copy them once more").click()
-    headline(page, "Is this the file")
+    headline(page, "go into the backup of")
+
+
+def test_a_reload_keeps_what_was_chosen(page):
+    page.get_by_role("button", name="Use this file").click()
+    page.get_by_role("button", name="Go on").click()
+    page.get_by_label("Password of the backup").fill("demo")
+    page.keyboard.press("Enter")
+    page.get_by_text("Leave conversations out").click()
+    page.get_by_role("checkbox").first.uncheck()
+    chosen = page.locator("h1").inner_text()
+    page.reload()
+    headline(page, chosen)
+
+
+def test_a_backup_made_again_after_the_copy_is_noticed(page, tmp_path):
+    """The page used to lead on to a restore without the messages."""
+    copy_messages(page)
+    page.get_by_role("button", name="Go on to the iPhone").click()
+    (backup,) = (tmp_path / "Backup").iterdir()
+    get_sms_db_path(backup).write_bytes(b"a new backup by Finder")
+    headline(page, "does not have your messages yet")
 
 
 def test_a_wrong_file_is_explained(page, tmp_path):
