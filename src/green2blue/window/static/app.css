@@ -125,7 +125,7 @@ progress::-moz-progress-bar { background: var(--field); }
 .crossing .glass { border-radius: 17px; padding: 26px 9px; }
 .crossing .new { position: absolute; right: 5%; top: 50%; width: 172px; margin-top: -64px; text-align: center; font-size: 14px; }
 .crossing .new > p { margin-top: 8px; }
-.crossing .laptop { width: 172px; } .crossing .laptop .lid > div { height: 122px; display: block; padding: 9px; } .crossing .laptop span { display: block; }
+.crossing .laptop { width: 172px; } .crossing .laptop .lid > div { height: 122px; display: block; place-items: normal; padding: 9px; } .crossing .laptop span { display: block; }
 .crossing .talk { gap: 6px; } .crossing .talk p { height: 18px; width: 68%; padding: 0; border-radius: 9px; background: #dfe2ea; } .crossing .talk p:nth-child(3n) { width: 46%; }
 .crossing .laptop .talk p { height: 12px; } .crossing .talk .me { background: #2fae55; }
 .fly { position: absolute; left: 34%; top: 50%; width: 46px; height: 28px; border-radius: 14px 14px 14px 4px; background: #3cc566; animation: fly 3.2s linear infinite; }

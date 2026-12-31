@@ -88,7 +88,10 @@ def preview(path: Path, country: str | None = None, passphrase: str | None = Non
     with open_export_zip(path, passphrase) as export:
         account = Account()
         messages = list(
-            parse_lines(export.lines(), lambda _line, _why: account.leave_out(LeftOut.UNREADABLE))
+            parse_lines(
+                export.lines(),
+                lambda line, why: account.leave_out(LeftOut.UNREADABLE, f"Line {line}: {why}"),
+            )
         )
         account.lines = len(messages) + account.left_out[LeftOut.UNREADABLE]
         country = country or detect_country(messages)
