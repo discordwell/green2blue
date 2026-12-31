@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 # Android writes this where the owner's own number belongs in a sent MMS.
 _OWNER_PLACEHOLDER = "insert-address-token"
+_YEAR_2200 = 7258118400
 
 
 def parse_ndjson(
@@ -50,7 +51,7 @@ def parse_lines(
             if not isinstance(record, dict):
                 raise TypeError(f"expected object, got {type(record).__name__}")
             msg = _parse_record(record)
-        except (KeyError, ValueError, TypeError, AttributeError) as e:
+        except (KeyError, ValueError, TypeError, AttributeError, RecursionError) as e:
             logger.warning("Line %d: unreadable, skipping: %s", line_num, e)
             if on_unreadable is not None:
                 on_unreadable(line_num, str(e))
@@ -94,6 +95,24 @@ def _number(record: dict, column: str, default: int | None = None) -> int | None
         return default
 
 
+def _date(record: dict, units: int = 1) -> int:
+    """When the message was sent, in the units of its table. Later than 2200 is no date."""
+    date = int(record["date"])
+    if not 0 <= date // units < _YEAR_2200:
+        raise ValueError(f"impossible date {date}")
+    return date
+
+
+def _whole(text: object) -> str:
+    """Text without half characters, such as one half of an emoji. SQLite refuses them."""
+    text = str(text or "")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return text
+
+
 def _thread_id(record: dict) -> int | None:
     thread_id = _number(record, "thread_id")
     return thread_id if thread_id and thread_id > 0 else None
@@ -103,7 +122,7 @@ def _header_text(value: object) -> str | None:
     """Text from an MMS header, which Android keeps as one Latin-1 letter for each byte."""
     if not value:
         return None
-    text = str(value)
+    text = _whole(value)
     try:
         return text.encode("latin-1").decode("utf-8")
     except UnicodeError:
@@ -121,9 +140,9 @@ def _subject(value: object) -> str | None:
 def _parse_sms(record: dict) -> AndroidSMS:
     """Parse an SMS record."""
     return AndroidSMS(
-        address=str(record.get("address") or ""),
-        body=str(record.get("body") or ""),
-        date=int(record["date"]),
+        address=_whole(record.get("address")),
+        body=_whole(record.get("body")),
+        date=_date(record, units=1000),
         type=_number(record, "type", 1),
         read=_number(record, "read", 1),
         date_sent=_number(record, "date_sent"),
@@ -138,7 +157,7 @@ def _parse_part(part: dict) -> MMSPart:
     content_type = str(part.get("ct") or "application/octet-stream")
     return MMSPart(
         content_type=content_type.split(";", 1)[0].strip().lower(),
-        text=part.get("text"),
+        text=_whole(part["text"]) if part.get("text") else None,
         data_path=part.get("_data"),
         filename=_header_text(part.get("cl") or part.get("fn") or part.get("name")),
         charset=part.get("chset"),
@@ -152,7 +171,7 @@ def _parse_mms(record: dict) -> AndroidMMS:
     and the legacy format (__addresses array).
     """
     return AndroidMMS(
-        date=_number(record, "date", 0),
+        date=_date({"date": 0} | record),
         msg_box=_number(record, "msg_box", 1),
         addresses=tuple(a for a in _parse_mms_addresses(record) if a.address != _OWNER_PLACEHOLDER),
         parts=tuple(_parse_part(part) for part in record.get("__parts") or ()),

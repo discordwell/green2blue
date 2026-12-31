@@ -163,7 +163,7 @@ def _look_again(export: ExtractedExport) -> tuple[dict[str, str], Unanswered | N
                 last_sent = max(last_sent, int(record["date"]))
             elif is_rcs and _PHONE.fullmatch(sender.get("address", "")):
                 received.append((int(record["date"]), sender["address"]))
-        except (ValueError, AttributeError, TypeError, KeyError):
+        except (ValueError, AttributeError, TypeError, KeyError, RecursionError):
             continue
     names = {tail: found.most_common(1)[0][0] for tail, found in votes.items()}
     return names, _unanswered(received, last_sent)

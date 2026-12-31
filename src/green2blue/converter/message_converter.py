@@ -404,6 +404,7 @@ def _convert_mms(
             content = part.text.encode("utf-8")
             source = {"inline_content": content, "total_bytes": len(content)}
         else:
+            missing += 1
             continue
         attachments.append(
             _ios_attachment(part, len(attachments), service, is_from_me, date_ns, source)

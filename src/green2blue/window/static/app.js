@@ -232,6 +232,7 @@ function notTaken(a) {
   const yours = a.left_out.find((r) => r.reason === "Left out by you")?.count ?? 0;
   const rows = a.left_out.filter((r) => r.reason !== "Left out by you").map((r) => [r.reason, r.count]);
   if (a.files_missing) rows.push(["Pictures that the old phone did not save", a.files_missing]);
+  if (a.files_damaged) rows.push(["Pictures that arrived damaged", a.files_damaged]);
   const others = rows.reduce((n, [, count]) => n + count, 0);
   return `${yours ? `<p>${some(yours, "message")} left out by you.</p>` : ""}${!others ? (yours ? "" : "<p>Nothing was left out.</p>")
     : `<details><summary>${number(others)} not taken, and why</summary><table class="count"><tbody>${rows.map(([why, n]) => `<tr><td>${text(why)}</td><td>${number(n)}</td></tr>`).join("")}</tbody></table></details>`}`;

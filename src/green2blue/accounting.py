@@ -42,6 +42,7 @@ class Account:
     groups: int = 0
     left_out: Counter[LeftOut] = field(default_factory=Counter)
     files_missing: int = 0
+    files_damaged: int = 0
     examples: dict[LeftOut, list[str]] = field(default_factory=dict)
 
     def leave_out(self, reason: LeftOut, example: str = "") -> None:
@@ -80,6 +81,7 @@ class Account:
             "chats": self.chats,
             "groups": self.groups,
             "files_missing": self.files_missing,
+            "files_damaged": self.files_damaged,
             "left_out": [
                 {"reason": r.value, "count": n, "examples": self.examples.get(r, [])}
                 for r, n in self.left_out.most_common()
@@ -101,6 +103,8 @@ class Account:
             out.append(f"Other files:     {self.files:,}")
         if self.files_missing:
             out.append(f"Not in the ZIP:  {self.files_missing:,} pictures or files")
+        if self.files_damaged:
+            out.append(f"Damaged:         {self.files_damaged:,} pictures or files")
         for reason, count in self.left_out.most_common():
             out.append(f"Not taken:       {count:,} - {reason.value}")
         return out

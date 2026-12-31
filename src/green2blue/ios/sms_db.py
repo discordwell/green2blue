@@ -233,6 +233,7 @@ class SMSDatabase:
                             msg.is_from_me,
                             msg.date,
                             compose_message_text(msg.text, len(msg.attachments)),
+                            [att.total_bytes for att in msg.attachments],
                         )
                     )
                     if same:
@@ -496,8 +497,15 @@ class SMSDatabase:
         Several photos of one second have the same content, so each has its GUID here.
         """
         existing: dict[bytes, list[str]] = defaultdict(list)
+        sizes: dict[int, list[int]] = defaultdict(list)
+        for message, size in self.conn.execute("""
+            SELECT j.message_id, a.total_bytes
+            FROM message_attachment_join j JOIN attachment a ON a.ROWID = j.attachment_id
+        """):
+            sizes[message].append(size or 0)
         for row in self.conn.execute("""
-            SELECT m.guid, m.is_from_me, m.service, m.text, m.date, h.id AS handle_id, j.chat_id
+            SELECT m.ROWID, m.guid, m.is_from_me, m.service, m.text, m.date,
+                   h.id AS handle_id, j.chat_id
             FROM message m
             LEFT JOIN handle h ON m.handle_id = h.ROWID
             LEFT JOIN chat_message_join j ON j.message_id = m.ROWID
@@ -509,6 +517,7 @@ class SMSDatabase:
                 bool(row["is_from_me"]),
                 row["date"],
                 row["text"],
+                sizes.get(row["ROWID"], ()),
             )
             existing[content].append(row["guid"])
         return existing

@@ -12,18 +12,49 @@ import re
 import shutil
 import tempfile
 import zipfile
+import zlib
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import IO
 from urllib.parse import unquote
 
-from green2blue.exceptions import InvalidZipError, MissingNDJSONError
+from green2blue.exceptions import ExportError, InvalidZipError, MissingNDJSONError
 from green2blue.parser.ssef import is_encrypted_export, open_encrypted_export
 from green2blue.user_paths import normalize_user_path
 
 EXPECTED_NDJSON = "messages.ndjson"
 _MEDIA_FOLDER = "data/"
+
+
+class MediaStream:
+    """One picture. What can still be read of a damaged one is handed on."""
+
+    def __init__(self, source: IO[bytes], checksum: int | None):
+        self._source = source
+        self._checksum = checksum
+        self._found = 0
+        self.damaged = False
+        if isinstance(source, zipfile.ZipExtFile):
+            # It would keep back the last part of a file with a wrong checksum.
+            source._expected_crc = None
+
+    def read(self, size: int = -1) -> bytes:
+        try:
+            data = self._source.read(size)
+        except (zipfile.BadZipFile, zlib.error, EOFError, ExportError):
+            self.damaged = True
+            return b""
+        self._found = zlib.crc32(data, self._found)
+        if not data and self._checksum not in (None, self._found):
+            self.damaged = True
+        return data
+
+    def __enter__(self) -> MediaStream:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._source.close()
 
 
 class ExtractedExport:
@@ -32,8 +63,11 @@ class ExtractedExport:
     def __init__(self, source: zipfile.ZipFile | Path, scratch: Path):
         self._source = source
         self._scratch = scratch
+        self._checksums: dict[str, int] = {}
         if isinstance(source, zipfile.ZipFile):
-            sizes = {i.filename: i.file_size for i in source.infolist() if not i.is_dir()}
+            members = [i for i in source.infolist() if not i.is_dir()]
+            sizes = {i.filename: i.file_size for i in members}
+            self._checksums = {i.filename: i.CRC for i in members}
         else:
             sizes = {
                 p.relative_to(source).as_posix(): p.stat().st_size
@@ -85,8 +119,8 @@ class ExtractedExport:
     def media_size(self, member: str) -> int:
         return self._sizes[member]
 
-    def open_media(self, member: str) -> IO[bytes]:
-        return self._open(member)
+    def open_media(self, member: str) -> MediaStream:
+        return MediaStream(self._open(member), self._checksums.get(member))
 
     def _open(self, member: str) -> IO[bytes]:
         if isinstance(self._source, zipfile.ZipFile):

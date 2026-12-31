@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import plistlib
 import subprocess
 import sys
 from dataclasses import replace
@@ -11,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from green2blue.accounting import LeftOut
-from green2blue.exceptions import NotEnoughSpaceError, UndoError
+from green2blue.cli import main
+from green2blue.exceptions import BackupInUseError, NotEnoughSpaceError, UndoError
 from green2blue.ios import undo
 from green2blue.ios.backup import get_sms_db_path
 from green2blue.pipeline import run_pipeline
@@ -131,3 +133,81 @@ def test_a_full_disk_is_noticed_before_anything_is_written(export, tmp_path, mon
         run_pipeline(export[0], str(backup), password="demo")
     assert _contents(backup) == before
     assert undo.undo_points() == []
+
+
+def test_nobody_else_can_write_or_undo_during_a_run(export, tmp_path):
+    backup = make_iphone_backup(tmp_path / "Backup")
+    refused = []
+
+    def meanwhile(event):
+        if event.phase == "messages_written":
+            for attempt in (
+                lambda: run_pipeline(export[0], str(backup), password="demo"),
+                undo.undo_points(backup)[0].undo,
+            ):
+                with pytest.raises(BackupInUseError):
+                    attempt()
+                refused.append(attempt)
+
+    run_pipeline(export[0], str(backup), password="demo", progress_callback=meanwhile)
+    assert len(refused) == 2
+    assert undo.last_run(backup).can_undo
+
+
+def test_a_backup_by_finder_during_the_run_wins(export, tmp_path):
+    backup = make_iphone_backup(tmp_path / "Backup")
+
+    def finder(event):
+        if event.phase == "messages_written":
+            get_sms_db_path(backup).write_bytes(b"written by Finder")
+
+    before = _contents(backup)
+    with pytest.raises(BackupInUseError):
+        run_pipeline(export[0], str(backup), password="demo", progress_callback=finder)
+    left = _contents(backup)
+    sms = get_sms_db_path(backup).relative_to(backup).as_posix()
+    assert left.pop(sms) == b"written by Finder"
+    assert before.pop(sms) and left == before
+
+
+def test_an_archived_backup_can_be_undone(export, tmp_path):
+    backup = make_iphone_backup(tmp_path / "Backup")
+    before = _contents(backup)
+    run_pipeline(export[0], str(backup), password="demo")
+    archived = backup.rename(backup.with_name(backup.name + "-20270101-120000"))
+    undo.last_run(archived).undo()
+    assert _contents(archived) == before
+
+
+def test_undo_does_not_go_on_to_another_phone(export, tmp_path, capsys):
+    first = make_iphone_backup(tmp_path / "First")
+    second = make_iphone_backup(tmp_path / "Second", device_name="Second iPhone")
+    for backup in (first, second):
+        run_pipeline(export[0], str(backup), password="demo")
+    get_sms_db_path(second).write_bytes(b"a newer backup by Finder")
+    before = _contents(first)
+    assert main(["undo"]) == 1
+    assert "made again" in capsys.readouterr().err
+    assert _contents(first) == before
+
+
+def test_a_damaged_copy_is_not_put_back(export, tmp_path):
+    """A power cut could leave empty copies, and undo wrote them over the good files."""
+    backup = make_iphone_backup(tmp_path / "Backup")
+    run_pipeline(export[0], str(backup), password="demo")
+    point = undo.last_run(backup)
+    for copy in (point.folder / "files").rglob("*"):
+        if copy.is_file():
+            copy.write_bytes(b"")
+    databases = {name: (backup / name).read_bytes() for name in point.before}
+    with pytest.raises(UndoError, match="damaged"):
+        point.undo()
+    assert {name: (backup / name).read_bytes() for name in databases} == databases
+
+
+def test_an_unfinished_backup_is_refused(export, tmp_path):
+    backup = make_iphone_backup(tmp_path / "Backup")
+    status = plistlib.loads((backup / "Status.plist").read_bytes())
+    (backup / "Status.plist").write_bytes(plistlib.dumps(status | {"SnapshotState": "uploading"}))
+    with pytest.raises(BackupInUseError, match="not finished"):
+        run_pipeline(export[0], str(backup), password="demo")

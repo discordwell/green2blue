@@ -461,6 +461,7 @@ def _write_messages(path: Path, count: int) -> None:
         )
         chat = 2 if i % 10 == 9 else 1
         conn.execute("INSERT INTO chat_message_join VALUES (?, ?, ?)", (chat, i + 1, date))
+    conn.execute("INSERT INTO chat_service (service, chat) SELECT service_name, ROWID FROM chat")
     conn.commit()
     conn.close()
 

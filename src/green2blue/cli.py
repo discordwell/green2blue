@@ -2556,10 +2556,12 @@ def _cmd_undo(args: argparse.Namespace) -> int:
 
     wanted = find_backup(args.backup, args.backup_root).path if args.backup else None
     for point in undo_points(wanted):
-        if point.can_undo:
-            point.undo()
-            print(f"{point.device_name}: the backup is as it was before {point.created}.")
-            return 0
+        if point.state == "undone":
+            continue
+        # Only the last run: an older one may belong to another phone.
+        point.undo()
+        print(f"{point.device_name}: the backup is as it was before {point.created}.")
+        return 0
     print("There is nothing to undo.")
     return 1
 

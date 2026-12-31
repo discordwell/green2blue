@@ -107,6 +107,12 @@ class UndoError(BackupError):
     hint = "The copies of the changed files are still there. Nothing was deleted."
 
 
+class BackupInUseError(BackupError):
+    """Another program is writing into the backup."""
+
+    hint = "Wait until it has ended, then try again. Your messages are safe."
+
+
 class NotEnoughSpaceError(BackupError):
     """The disk is too full for the messages and pictures."""
 

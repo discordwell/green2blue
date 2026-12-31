@@ -11,7 +11,6 @@ import hashlib
 import os
 import plistlib
 import shutil
-import tempfile
 from pathlib import Path
 from typing import IO
 
@@ -24,7 +23,7 @@ from green2blue.ios.crypto import (
 )
 from green2blue.ios.manifest import ManifestDB, compute_file_id
 from green2blue.ios.plist_utils import patch_mbfile_blob
-from green2blue.ios.undo import NEW_SUFFIX, UndoPoint, sha1_of
+from green2blue.ios.undo import NEW_SUFFIX, PrivateFolder, UndoPoint, sha1_of, write_through
 
 _MADRID = "Library/Preferences/com.apple.madrid.plist"
 
@@ -40,16 +39,16 @@ class WorkingCopy:
         self._protection_class = 3
 
     def __enter__(self) -> WorkingCopy:
-        self._folder = tempfile.TemporaryDirectory(prefix="g2b_work_")
+        self._folder = PrivateFolder()
         try:
-            self._open(Path(self._folder.name))
+            self._open(self._folder.path)
         except BaseException:
-            self._folder.cleanup()
+            self._folder.remove()
             raise
         return self
 
     def __exit__(self, *exc: object) -> None:
-        self._folder.cleanup()
+        self._folder.remove()
 
     def _open(self, folder: Path) -> None:
         self.sms_db = folder / "sms.db"
@@ -95,8 +94,10 @@ class WorkingCopy:
     ) -> int:
         """Stream one new file into the backup. Returns its plain size."""
         target = self._on_disk(domain, relative_path)
+        if not target.parent.exists():
+            undo.will_add(target.parent)
+            target.parent.mkdir(parents=True)
         undo.will_add(target)
-        target.parent.mkdir(parents=True, exist_ok=True)
         key = None
         if self._crypto is not None:
             size, digest, key = self._crypto.encrypt_new_file_to_path(
@@ -156,6 +157,7 @@ class WorkingCopy:
         undo.will_replace(after)
         for target, new in fresh.items():
             os.replace(new, target)
+            write_through(target.parent)
 
     def _on_disk(self, domain: str, relative_path: str) -> Path:
         file_id = compute_file_id(domain, relative_path)

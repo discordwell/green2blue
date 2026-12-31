@@ -21,6 +21,8 @@ from green2blue.accounting import Account, LeftOut
 from green2blue.converter.message_converter import convert_messages, media_finder
 from green2blue.converter.reactions import DEFAULT_REACTIONS, Reactions
 from green2blue.exceptions import (
+    BackupInUseError,
+    DatabaseError,
     EncryptedBackupError,
     NotEnoughSpaceError,
     VerificationError,
@@ -128,6 +130,9 @@ def run_pipeline(
     """
     backup = find_backup(backup_path_or_udid, backup_root)
     validate_backup(backup.path)
+    if not backup.is_finished:
+        raise BackupInUseError("This backup is not finished yet.")
+    undo.recover_interrupted()
     if backup.is_encrypted and not password:
         raise EncryptedBackupError(
             "Encrypted backup requires a password.",
@@ -225,6 +230,8 @@ def run_pipeline(
 
             work.register_sms_db()
             result.verification = verify_backup(backup.path, work.sms_db, work.manifest_db)
+            if not result.verification.passed:
+                _refuse_new_faults(backup, password, result.verification)
             tell(
                 "verification_complete",
                 "Checked the changed databases.",
@@ -240,9 +247,14 @@ def run_pipeline(
                     f"{result.account.messages + result.account.reactions} are in the backup."
                 )
             point.finish(result.account.as_dict())
-        except BaseException:
+        except BaseException as e:
             logger.error("Stopped. Putting the backup back as it was.")
             point.undo()
+            if isinstance(e, sqlite3.Error):
+                raise DatabaseError(
+                    f"green2blue does not know the messages of iOS {backup.product_version}.",
+                    hint="Nothing was changed. Update the iPhone and make a new backup.",
+                ) from e
             raise
 
         tell(
@@ -263,6 +275,18 @@ def _leave_out(conversion: ConversionResult, chats: frozenset[str], account: Acc
     conversion.chats = [c for c in conversion.chats if c.chat_identifier not in chats]
     needed = {msg.handle_id for msg in kept} | {p for c in conversion.chats for p in c.participants}
     conversion.handles = [h for h in conversion.handles if h.id in needed]
+
+
+def _refuse_new_faults(backup: BackupInfo, password: str | None, found: VerificationResult) -> None:
+    """A fault that the backup already had is not ours. Any other stops the run."""
+    with WorkingCopy(backup, password) as untouched:
+        known = verify_backup(backup.path, untouched.sms_db, untouched.manifest_db).errors
+    new = [error for error in found.errors if error not in known]
+    if new:
+        raise VerificationError(f"The changed messages do not pass the check: {new[0]}")
+    found.warnings += [f"The backup had this fault before: {error}" for error in found.errors]
+    found.errors.clear()
+    found.passed = True
 
 
 def _require_space(backup: BackupInfo, work: WorkingCopy, media: int) -> None:
@@ -336,6 +360,8 @@ def _add_attachments(
                     sizes[att.guid] = work.add_file(
                         domain, att.filename.removeprefix("~/"), content, manifest, point
                     )
+                    if getattr(content, "damaged", False):
+                        result.account.files_damaged += 1
                 copied_bytes += sizes[att.guid]
                 result.total_attachments_copied += 1
                 tell(

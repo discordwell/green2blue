@@ -7,6 +7,7 @@ parsed NDJSON data. iOS models represent rows destined for sms.db.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from uuid import NAMESPACE_URL, uuid5
@@ -278,14 +279,21 @@ def compute_ck_chat_id(
 
 
 def message_content_hash(
-    chat: object, service: str, handle_id: str, is_from_me: bool, date: int, text: str | None
+    chat: object,
+    service: str,
+    handle_id: str,
+    is_from_me: bool,
+    date: int,
+    text: str | None,
+    file_sizes: Iterable[int] = (),
 ) -> bytes:
     """What makes two messages the same one.
 
     ``chat`` is anything that tells the conversations of one place apart: an identifier
-    in an export, a row number in sms.db.
+    in an export, a row number in sms.db. The sizes tell pictures of the same second apart.
     """
-    content = f"{chat}|{service}|{handle_id}|{int(is_from_me)}|{date}|{text or ''}"
+    sizes = ",".join(map(str, sorted(file_sizes)))
+    content = f"{chat}|{service}|{handle_id}|{int(is_from_me)}|{date}|{sizes}|{text or ''}"
     return hashlib.sha256(content.encode()).digest()[:16]
 
 
