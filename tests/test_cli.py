@@ -355,7 +355,7 @@ class TestYesFlag:
         )
         mock_result.total_messages_parsed = 1
         mock_result.skipped_count = 0
-        mock_result.safety_copy_path = None
+        mock_result.undo_folder = None
         mock_result.verification = None
         mock_result.conversion_warnings = []
 
@@ -829,7 +829,7 @@ class TestSmartNoArgs:
         )
         mock_result.total_messages_parsed = 1
         mock_result.skipped_count = 0
-        mock_result.safety_copy_path = None
+        mock_result.undo_folder = None
         mock_result.verification = None
         mock_result.conversion_warnings = []
 
@@ -1213,7 +1213,7 @@ class TestArchiveCommands:
             )
             mock_result.total_messages_parsed = 2
             mock_result.skipped_count = 0
-            mock_result.safety_copy_path = None
+            mock_result.undo_folder = None
             mock_result.verification = MagicMock(
                 passed=True,
                 checks_passed=6,
@@ -1280,7 +1280,7 @@ class TestArchiveCommands:
             )
             mock_result.total_messages_parsed = 2
             mock_result.skipped_count = 0
-            mock_result.safety_copy_path = None
+            mock_result.undo_folder = None
             mock_result.verification = MagicMock(
                 passed=True,
                 checks_passed=6,

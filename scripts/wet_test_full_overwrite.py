@@ -301,8 +301,8 @@ def run_overwrite(args) -> int:
         for err in v.errors:
             print(f"  ERROR: {err}")
 
-    if result.safety_copy_path:
-        print(f"Safety copy:          {result.safety_copy_path}")
+    if result.undo_folder:
+        print(f"Safety copy:          {result.undo_folder}")
 
     # Cleanup
     import shutil

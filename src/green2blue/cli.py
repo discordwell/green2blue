@@ -1142,6 +1142,15 @@ def _build_parser() -> argparse.ArgumentParser:
     corpus_capture.add_argument("-q", "--quiet", action="store_true")
     corpus_capture.set_defaults(func=_cmd_corpus_capture)
 
+    # --- undo ---
+    undo_parser = subparsers.add_parser(
+        "undo",
+        help="Put a backup back as it was before green2blue changed it",
+    )
+    undo_parser.add_argument("backup", nargs="?", help="Backup path or UDID (default: last one)")
+    undo_parser.add_argument("--backup-root", type=Path, help=argparse.SUPPRESS)
+    undo_parser.set_defaults(func=_cmd_undo)
+
     # --- verify ---
     verify_parser = subparsers.add_parser(
         "verify",
@@ -1520,27 +1529,14 @@ def _cmd_inject(args: argparse.Namespace) -> int:
         print(f"Messages parsed:   {result.total_messages_parsed}")
         print(f"Messages injected: {stats.messages_inserted}")
         print(f"Messages skipped:  {stats.messages_skipped + result.skipped_count}")
-        if (
-            result.duplicate_count
-            or result.invalid_address_count
-            or result.unsupported_count
-        ):
-            print(
-                f"  - duplicates:        {result.duplicate_count + stats.messages_skipped}"
-            )
-            print(f"  - invalid addresses: {result.invalid_address_count}")
-            print(f"  - unsupported:       {result.unsupported_count}")
-        if result.alphanumeric_sender_count:
-            print(f"Alphanumeric msgs: {result.alphanumeric_sender_count}")
+        for line in result.account.lines_of_text():
+            print(line)
         print(f"Handles created:   {stats.handles_inserted} (reused: {stats.handles_existing})")
         print(f"Chats created:     {stats.chats_inserted} (reused: {stats.chats_existing})")
         print(f"Attachments:       {stats.attachments_inserted}")
 
-    if result.safety_copy_path:
-        from green2blue.ios.backup import stash_safety_copy
-
-        stashed = stash_safety_copy(result.safety_copy_path)
-        print(f"\nSafety copy:       {stashed} (stashed)")
+    if result.undo_folder:
+        print("\nTo put the backup back as it was: green2blue undo")
 
     if result.verification:
         v = result.verification
@@ -1573,10 +1569,10 @@ def _confirm_backup(
     Returns:
         The confirmed backup path, or None if the user aborted.
     """
-    from green2blue.ios.backup import has_restore_checkpoint
+    from green2blue.ios.undo import last_run
 
     encrypted = ", encrypted" if backup_info.is_encrypted else ""
-    injected = " [already injected]" if has_restore_checkpoint(backup_info.path) else ""
+    injected = " [already injected]" if last_run(backup_info.path) else ""
     print(
         f"\nSelected backup: {backup_info.device_name} "
         f"(iOS {backup_info.product_version}{encrypted}){injected}"
@@ -1611,7 +1607,8 @@ def _show_backup_list(backup_root: Path | None = None) -> Path | None:
     Returns:
         The chosen backup path, or None if the user quit.
     """
-    from green2blue.ios.backup import has_restore_checkpoint, scan_backups
+    from green2blue.ios.backup import scan_backups
+    from green2blue.ios.undo import last_run
 
     scan = scan_backups(backup_root)
     backups = list(scan.backups)
@@ -1623,7 +1620,7 @@ def _show_backup_list(backup_root: Path | None = None) -> Path | None:
     print()
     for i, b in enumerate(backups, 1):
         recommended = " [recommended]" if i == 1 else ""
-        injected = " [already injected]" if has_restore_checkpoint(b.path) else ""
+        injected = " [already injected]" if last_run(b.path) else ""
         encrypted = ", encrypted" if b.is_encrypted else ""
         print(f"  {i}. {b.device_name} (iOS {b.product_version}{encrypted}){injected}{recommended}")
         print(f"     UDID: {b.udid}")
@@ -1653,7 +1650,8 @@ def _show_backup_list(backup_root: Path | None = None) -> Path | None:
 
 def _cmd_list_backups(args: argparse.Namespace) -> int:
     """Execute the list-backups command."""
-    from green2blue.ios.backup import has_restore_checkpoint, scan_backups
+    from green2blue.ios.backup import scan_backups
+    from green2blue.ios.undo import last_run
 
     scan = scan_backups(args.backup_root)
     backups = list(scan.backups)
@@ -1667,7 +1665,7 @@ def _cmd_list_backups(args: argparse.Namespace) -> int:
     for index, b in enumerate(backups, start=1):
         recommended = " [RECOMMENDED]" if index == 1 else ""
         encrypted = " [ENCRYPTED]" if b.is_encrypted else ""
-        injected = " [INJECTED]" if has_restore_checkpoint(b.path) else ""
+        injected = " [INJECTED]" if last_run(b.path) else ""
         print(f"  {b.device_name} (iOS {b.product_version}){encrypted}{injected}{recommended}")
         print(f"    UDID: {b.udid}")
         print(f"    Path: {b.path}")
@@ -2228,11 +2226,8 @@ def _print_pipeline_summary(result, render_verify_result=None) -> None:
         print(f"Messages injected: {stats.messages_inserted}")
         print(f"Messages skipped:  {stats.messages_skipped + result.skipped_count}")
 
-    if result.safety_copy_path:
-        from green2blue.ios.backup import stash_safety_copy
-
-        stashed = stash_safety_copy(result.safety_copy_path)
-        print(f"\nSafety copy:       {stashed} (stashed)")
+    if result.undo_folder:
+        print("\nTo put the backup back as it was: green2blue undo")
 
     if result.verification:
         v = result.verification
@@ -2488,6 +2483,21 @@ def _cmd_prepare_sync(args: argparse.Namespace) -> int:
             temp_path.unlink(missing_ok=True)
 
     return 0
+
+
+def _cmd_undo(args: argparse.Namespace) -> int:
+    """Put a backup back as it was before the last run."""
+    from green2blue.ios.backup import find_backup
+    from green2blue.ios.undo import undo_points
+
+    wanted = find_backup(args.backup, args.backup_root).path if args.backup else None
+    for point in undo_points(wanted):
+        if point.can_undo:
+            point.undo()
+            print(f"{point.device_name}: the backup is as it was before {point.created}.")
+            return 0
+    print("There is nothing to undo.")
+    return 1
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:

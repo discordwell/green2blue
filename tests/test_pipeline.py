@@ -154,7 +154,7 @@ class TestFullPipeline:
 
         # sms.db should be unchanged
         assert sms_db.stat().st_size == initial_size
-        assert result.safety_copy_path is None
+        assert result.undo_folder is None
 
     def test_mms_injection(self, tmp_dir):
         backup_dir = _create_full_backup(tmp_dir)
@@ -213,7 +213,7 @@ class TestFullPipeline:
         assert result.injection_stats.messages_inserted == 4
         assert result.verification.passed
 
-    def test_safety_copy_created(self, tmp_dir):
+    def test_undo_point_created(self, tmp_dir):
         backup_dir = _create_full_backup(tmp_dir)
         zip_path = _create_export_zip(tmp_dir)
 
@@ -222,9 +222,8 @@ class TestFullPipeline:
             backup_path_or_udid=str(backup_dir),
         )
 
-        assert result.safety_copy_path is not None
-        assert result.safety_copy_path.exists()
-        assert "restore_checkpoint" in result.safety_copy_path.name
+        assert result.undo_folder is not None
+        assert result.undo_folder.exists()
 
     def test_manifest_updated(self, tmp_dir):
         backup_dir = _create_full_backup(tmp_dir)
@@ -526,8 +525,8 @@ class TestPipelineEdgeCases:
         assert result.injection_stats.messages_inserted == 0
         assert result.verification.passed
 
-    def test_pipeline_error_logs_safety_copy(self, tmp_dir):
-        """Pipeline failure after injection should log safety copy path and re-raise."""
+    def test_pipeline_error_is_raised(self, tmp_dir):
+        """A failure after the messages were written reaches the caller."""
         from unittest.mock import patch
 
         backup_dir = _create_full_backup(tmp_dir)
@@ -847,7 +846,7 @@ class TestEncryptedPipeline:
                 password="wrong_password",
             )
 
-    def test_encrypted_safety_copy_created(self, tmp_dir):
+    def test_encrypted_undo_point_created(self, tmp_dir):
         """Safety copy should be created before modifying encrypted backup."""
         backup_dir = _create_encrypted_backup(tmp_dir)
         zip_path = _create_export_zip(tmp_dir)
@@ -858,9 +857,8 @@ class TestEncryptedPipeline:
             password="testpass",
         )
 
-        assert result.safety_copy_path is not None
-        assert result.safety_copy_path.exists()
-        assert "restore_checkpoint" in result.safety_copy_path.name
+        assert result.undo_folder is not None
+        assert result.undo_folder.exists()
 
     def test_encrypted_duplicate_prevention(self, tmp_dir):
         """Running twice on encrypted backup should skip duplicates."""

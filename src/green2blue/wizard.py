@@ -447,13 +447,13 @@ def _step_backup_selection() -> BackupInfo:
 
 def _pick_backup(backups: list[BackupInfo], scan: BackupScanResult | None = None) -> BackupInfo:
     """Show numbered backup list and let user pick."""
-    from green2blue.ios.backup import has_restore_checkpoint
+    from green2blue.ios.undo import last_run
 
     print("  Available backups:\n")
     for i, b in enumerate(backups, 1):
         recommended = " [recommended]" if i == 1 else ""
         encrypted = ", encrypted" if b.is_encrypted else ""
-        injected = " [already injected]" if has_restore_checkpoint(b.path) else ""
+        injected = " [already injected]" if last_run(b.path) else ""
         label = (
             f"    {i}. {b.device_name} (iOS {b.product_version}{encrypted}){injected}{recommended}"
         )
@@ -616,7 +616,7 @@ def _step_confirm_and_inject(
         f'    {total:,} messages -> "{backup_info.device_name}" '
         f"(iOS {backup_info.product_version}{encrypted})"
     )
-    print("    A safety copy will be created first.")
+    print("    You can undo this afterwards.")
     print()
 
     while True:
@@ -871,8 +871,8 @@ def _step_results(
         for err in result.verification.errors:
             print(f"      - {err}")
 
-    if result.safety_copy_path:
-        print(f"\n    Safety copy at: {result.safety_copy_path}")
+    if result.undo_folder:
+        print("\n    To put the backup back as it was: green2blue undo")
 
     if not render_target_passed:
         print(

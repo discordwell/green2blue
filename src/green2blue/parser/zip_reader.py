@@ -1,88 +1,137 @@
-"""Extract and validate SMS Import/Export ZIP archives."""
+"""Read an SMS Import / Export export where it lies.
+
+Pictures are read straight out of the ZIP, so an export of 20 GB does not need
+another 20 GB to be unpacked. Safari unpacks a downloaded ZIP by itself, so the
+folder it leaves behind is accepted as well.
+"""
 
 from __future__ import annotations
 
+import io
+import shutil
 import tempfile
 import zipfile
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import IO
 
 from green2blue.exceptions import InvalidZipError, MissingNDJSONError
 from green2blue.user_paths import normalize_user_path
 
 EXPECTED_NDJSON = "messages.ndjson"
+_MEDIA_FOLDER = "data/"
+
+
+class ExtractedExport:
+    """An open export: a ZIP, or the folder a ZIP was unpacked to."""
+
+    def __init__(self, source: zipfile.ZipFile | Path, scratch: Path):
+        self._source = source
+        self._scratch = scratch
+        if isinstance(source, zipfile.ZipFile):
+            sizes = {i.filename: i.file_size for i in source.infolist() if not i.is_dir()}
+        else:
+            sizes = {
+                p.relative_to(source).as_posix(): p.stat().st_size
+                for p in source.rglob("*")
+                if p.is_file()
+            }
+        self._sizes = sizes
+        self._by_name = {
+            PurePosixPath(name).name: name for name in sizes if name.startswith(_MEDIA_FOLDER)
+        }
+
+    def lines(self) -> Iterator[str]:
+        """The lines of messages.ndjson."""
+        with self._open(EXPECTED_NDJSON) as raw:
+            yield from io.TextIOWrapper(raw, encoding="utf-8", errors="replace")
+
+    def has_attachments(self) -> bool:
+        """Check if the export contains attachment data files."""
+        return bool(self._by_name)
+
+    def find_media(self, data_path: str | None, display_name: str | None = None) -> str | None:
+        """The member that holds an attachment, by its Android path or else its name."""
+        if data_path:
+            if member := self._by_name.get(PurePosixPath(data_path).name):
+                return member
+            if data_path in self._sizes:
+                return data_path
+        return self._by_name.get(display_name) if display_name else None
+
+    def media_size(self, member: str) -> int:
+        return self._sizes[member]
+
+    def open_media(self, member: str) -> IO[bytes]:
+        return self._open(member)
+
+    def _open(self, member: str) -> IO[bytes]:
+        if isinstance(self._source, zipfile.ZipFile):
+            return self._source.open(member)
+        return (self._source / member).open("rb")
+
+    # The tools that edit or archive an export want real files.
+
+    @property
+    def temp_dir(self) -> Path:
+        return self._source if isinstance(self._source, Path) else self._scratch
+
+    @property
+    def ndjson_path(self) -> Path:
+        return self._extracted(EXPECTED_NDJSON)
+
+    @property
+    def data_dir(self) -> Path | None:
+        if not self.has_attachments():
+            return None
+        for member in self._by_name.values():
+            self._extracted(member)
+        return self.temp_dir / "data"
+
+    def _extracted(self, member: str) -> Path:
+        path = self.temp_dir / member
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with self._open(member) as src, path.open("wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+        return path
 
 
 @contextmanager
 def open_export_zip(zip_path: Path | str) -> Generator[ExtractedExport, None, None]:
-    """Open and validate an SMS Import/Export ZIP file.
-
-    Extracts to a temporary directory that is cleaned up on exit.
-
-    Args:
-        zip_path: Path to the ZIP archive.
-
-    Yields:
-        ExtractedExport with paths to extracted files.
+    """Open and validate an export.
 
     Raises:
         InvalidZipError: If the file is not a valid ZIP.
-        MissingNDJSONError: If the ZIP lacks messages.ndjson.
+        MissingNDJSONError: If it lacks messages.ndjson.
     """
-    zip_path = normalize_user_path(zip_path)
+    path = normalize_user_path(zip_path)
+    if path.name == EXPECTED_NDJSON and path.is_file():
+        path = path.parent
+    if not path.exists():
+        raise InvalidZipError(f"File not found: {path}")
 
-    if not zip_path.exists():
-        raise InvalidZipError(f"File not found: {zip_path}")
-
-    if not zipfile.is_zipfile(zip_path):
-        raise InvalidZipError(f"Not a valid ZIP file: {zip_path}")
-
-    with tempfile.TemporaryDirectory(prefix="g2b_") as tmpdir:
-        tmp_path = Path(tmpdir)
-
+    with tempfile.TemporaryDirectory(prefix="g2b_") as tmp:
+        scratch = Path(tmp).resolve()
+        if path.is_dir():
+            if not (path / EXPECTED_NDJSON).is_file():
+                raise MissingNDJSONError(f"The folder does not contain '{EXPECTED_NDJSON}'")
+            yield ExtractedExport(path, scratch)
+            return
+        if not zipfile.is_zipfile(path):
+            raise InvalidZipError(f"Not a valid ZIP file: {path}")
         try:
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                # Validate that messages.ndjson exists
-                names = zf.namelist()
-                if EXPECTED_NDJSON not in names:
-                    raise MissingNDJSONError(
-                        f"ZIP does not contain '{EXPECTED_NDJSON}'. Found: {names[:10]}"
-                    )
-
-                # Validate against path traversal (zip slip)
-                for member in zf.namelist():
-                    target = (tmp_path / member).resolve()
-                    if not str(target).startswith(str(tmp_path.resolve())):
-                        raise InvalidZipError(f"ZIP contains path traversal entry: {member}")
-
-                zf.extractall(tmp_path)
+            archive = zipfile.ZipFile(path)
         except zipfile.BadZipFile as e:
-            raise InvalidZipError(f"Corrupted ZIP file: {zip_path}: {e}") from e
-
-        ndjson_path = tmp_path / EXPECTED_NDJSON
-        data_dir = tmp_path / "data"
-
-        yield ExtractedExport(
-            ndjson_path=ndjson_path,
-            data_dir=data_dir if data_dir.is_dir() else None,
-            temp_dir=tmp_path,
-        )
-
-
-class ExtractedExport:
-    """Paths to extracted export files."""
-
-    def __init__(
-        self,
-        ndjson_path: Path,
-        data_dir: Path | None,
-        temp_dir: Path,
-    ):
-        self.ndjson_path = ndjson_path
-        self.data_dir = data_dir
-        self.temp_dir = temp_dir
-
-    def has_attachments(self) -> bool:
-        """Check if the export contains attachment data files."""
-        return self.data_dir is not None and self.data_dir.is_dir()
+            raise InvalidZipError(f"Corrupted ZIP file: {path}: {e}") from e
+        with archive:
+            names = archive.namelist()
+            if EXPECTED_NDJSON not in names:
+                raise MissingNDJSONError(
+                    f"ZIP does not contain '{EXPECTED_NDJSON}'. Found: {names[:10]}"
+                )
+            for member in names:
+                if not (scratch / member).resolve().is_relative_to(scratch):
+                    raise InvalidZipError(f"ZIP contains path traversal entry: {member}")
+            yield ExtractedExport(archive, scratch)

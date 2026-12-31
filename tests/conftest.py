@@ -187,6 +187,12 @@ def make_ndjson_content(*records: dict) -> str:
     return "\n".join(json.dumps(r) for r in records) + "\n"
 
 
+@pytest.fixture(autouse=True)
+def _own_state_folder(tmp_path_factory, monkeypatch):
+    """Keep undo copies out of the real home folder."""
+    monkeypatch.setenv("GREEN2BLUE_HOME", str(tmp_path_factory.mktemp("state")))
+
+
 @pytest.fixture
 def tmp_dir():
     """Provide a temporary directory that is cleaned up after the test."""

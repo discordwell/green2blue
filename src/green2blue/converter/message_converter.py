@@ -12,9 +12,11 @@ import uuid
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime, timezone
 from functools import lru_cache, partial
 from pathlib import PurePosixPath
 
+from green2blue.accounting import Account, LeftOut
 from green2blue.converter.participants import (
     Participants,
     find_participants,
@@ -42,6 +44,11 @@ from green2blue.models import (
 )
 
 logger = logging.getLogger(__name__)
+
+APPLE_EPOCH = 978307200
+UNKNOWN_SENDER = "Unknown"
+# Stands where the export names a picture but does not hold it.
+MISSING_FILE_TEXT = "[Picture missing from the Android export]"
 
 # MIME type to UTI mapping for common attachment types
 MIME_TO_UTI: dict[str, str] = {
@@ -135,6 +142,8 @@ def convert_messages(
     skip_duplicates: bool = True,
     ck_strategy: CKStrategy = CKStrategy.NONE,
     service: str = "SMS",
+    media_size: Callable[[str | None, str | None], int] | None = None,
+    account: Account | None = None,
 ) -> ConversionResult:
     """Convert a list of Android messages to iOS format.
 
@@ -144,6 +153,9 @@ def convert_messages(
         skip_duplicates: If True, skip duplicate messages based on content hash.
         ck_strategy: CloudKit metadata strategy for iCloud Messages survival.
         service: Message service type ("SMS" or "iMessage").
+        media_size: Size of an attachment in the export, by its Android path and
+            its name; 0 when the export lacks it. None leaves the sizes open.
+        account: Is told of every message that is left out, and why.
 
     Returns:
         ConversionResult with iOS messages, handles, and chats.
@@ -158,32 +170,19 @@ def convert_messages(
     # Group messages by conversation for chat creation
     conversations: dict[str, list[iOSMessage]] = defaultdict(list)
 
-    normalize = lru_cache(maxsize=None)(partial(normalize_address, country=country))
-    participants = find_participants(messages, normalize)
+    account = account if account is not None else Account()
+    read_address = lru_cache(maxsize=None)(partial(_readable_address, country=country))
+    participants = find_participants(messages, read_address)
 
     for msg in messages:
-        try:
-            if isinstance(msg, AndroidSMS):
-                ios_msg = _convert_sms(msg, country, service)
-            elif isinstance(msg, AndroidMMS):
-                ios_msg = _convert_mms(msg, normalize, participants, service)
-            else:
-                warning = f"Unsupported message type: {type(msg).__name__}"
-                logger.warning("%s", warning)
-                result.warnings.append(warning)
-                result.skipped_count += 1
-                result.unsupported_count += 1
-                continue
-        except PhoneNormalizationError as e:
-            logger.warning("Skipping message due to invalid address: %s", e)
-            result.warnings.append(str(e))
-            result.skipped_count += 1
-            result.invalid_address_count += 1
-            continue
+        if isinstance(msg, AndroidSMS):
+            ios_msg = _convert_sms(msg, read_address, service)
+        else:
+            ios_msg = _convert_mms(msg, read_address, participants, service, media_size, account)
 
-        if ios_msg is None:
+        if not ios_msg.text and not ios_msg.attachments:
             result.skipped_count += 1
-            result.unsupported_count += 1
+            account.leave_out(LeftOut.EMPTY, _describe(ios_msg))
             continue
 
         # Apply CloudKit metadata strategy
@@ -197,7 +196,7 @@ def convert_messages(
             identity = (message_content_hash(ios_msg), files)
             if identity in seen:
                 result.skipped_count += 1
-                result.duplicate_count += 1
+                account.leave_out(LeftOut.REPEATED, _describe(ios_msg))
                 continue
             seen.add(identity)
 
@@ -206,8 +205,6 @@ def convert_messages(
         # Track the handle
         handle_id = ios_msg.handle_id
         handle_is_alpha = is_alphanumeric_sender(handle_id) if handle_id else False
-        if handle_is_alpha:
-            result.alphanumeric_sender_count += 1
         handle_key = (handle_id, service)
         if handle_id and handle_key not in handles_by_id:
             handles_by_id[handle_key] = iOSHandle(
@@ -284,9 +281,25 @@ def _apply_ck_strategy_to_chat(chat: iOSChat, strategy: CKStrategy) -> iOSChat:
     return chat
 
 
-def _convert_sms(sms: AndroidSMS, country: str, service: str = "SMS") -> iOSMessage | None:
+def _readable_address(address: str, country: str) -> str:
+    """The address as Messages stores it. One that fits no rule is kept as it is."""
+    try:
+        return normalize_address(address, country)
+    except PhoneNormalizationError:
+        return " ".join(address.split()) or UNKNOWN_SENDER
+
+
+def _describe(msg: iOSMessage) -> str:
+    """Name a message for the account: who and when, never what it says."""
+    when = datetime.fromtimestamp(msg.date // 1_000_000_000 + APPLE_EPOCH, tz=timezone.utc)
+    return f"{msg.handle_id}, {when:%Y-%m-%d %H:%M}"
+
+
+def _convert_sms(
+    sms: AndroidSMS, read_address: Callable[[str], str], service: str = "SMS"
+) -> iOSMessage:
     """Convert a single Android SMS to an iOS message."""
-    handle_id = normalize_address(sms.address, country)
+    handle_id = read_address(sms.address)
     is_from_me = sms.type in SMS_OUTGOING_TYPES  # only INBOX (1) is received
     is_sent = is_from_me
 
@@ -319,25 +332,24 @@ def _convert_sms(sms: AndroidSMS, country: str, service: str = "SMS") -> iOSMess
 
 def _convert_mms(
     mms: AndroidMMS,
-    normalize: Callable[[str], str],
+    read_address: Callable[[str], str],
     participants: Participants,
-    service: str = "SMS",
-) -> iOSMessage | None:
+    service: str,
+    media_size: Callable[[str | None, str | None], int] | None,
+    account: Account,
+) -> iOSMessage:
     """Convert a single Android MMS to an iOS message."""
     is_from_me = mms.msg_box in MMS_OUTGOING_BOXES  # only INBOX (1) is received
 
-    parties = read_parties(mms, normalize)
+    parties = read_parties(mms, read_address)
     contacts = [r for r in parties.recipients if r not in participants.own_numbers]
     contacts = contacts or list(parties.recipients)
 
     if is_from_me:
-        handle_phone = contacts[0] if contacts else (parties.sender or "")
+        handle_phone = contacts[0] if contacts else parties.sender
     else:
-        handle_phone = parties.sender or (contacts[0] if contacts else "")
-
-    if not handle_phone:
-        logger.warning("MMS has no usable sender/recipient addresses, skipping")
-        return None
+        handle_phone = parties.sender or (contacts[0] if contacts else None)
+    handle_phone = handle_phone or UNKNOWN_SENDER
 
     group_members = participants.group_members(mms, parties)
     is_group = bool(group_members)
@@ -362,12 +374,15 @@ def _convert_mms(
     # Convert attachment parts
     attachments = []
     attachment_index = 0
+    missing = 0
     for part in mms.parts:
         if part.content_type == "text/plain":
             continue
-        if part.content_type == "application/smil":
-            continue  # Skip SMIL layout files
-        if not part.data_path:
+        if part.content_type == "application/smil" or not part.data_path:
+            continue
+        size = media_size(part.data_path, part.filename) if media_size else 0
+        if media_size and size == 0:
+            missing += 1
             continue
 
         att_uuid = str(uuid.uuid4()).upper()
@@ -396,7 +411,7 @@ def _convert_mms(
                 mime_type=part.content_type,
                 uti=uti,
                 transfer_name=filename,
-                total_bytes=0,  # Updated during pipeline when file is copied
+                total_bytes=size,
                 source_data_path=part.data_path,
                 created_date=att_created_date_s,
             )
@@ -405,6 +420,9 @@ def _convert_mms(
 
     msg_guid = f"green2blue:{uuid.uuid4()}"
 
+    if missing:
+        account.files_missing += missing
+        body = body or MISSING_FILE_TEXT
     display_text = compose_message_text(body, len(attachments))
 
     return iOSMessage(

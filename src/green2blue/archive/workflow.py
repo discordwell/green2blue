@@ -262,8 +262,8 @@ def run_ios_workflow_injection(
             inject_payload["attachments_processed"] = event.attachments_processed
         if event.attachments_copied is not None:
             inject_payload["attachments_copied"] = event.attachments_copied
-        if event.safety_copy_path is not None:
-            inject_payload["safety_copy_path"] = str(event.safety_copy_path)
+        if event.undo_folder is not None:
+            inject_payload["undo_folder"] = str(event.undo_folder)
 
         should_write = event.phase != "attachment_processed"
         if event.phase == "attachment_processed":
@@ -510,7 +510,7 @@ def _inject_payload(
         "total_attachments_expected": result.total_attachments_expected,
         "total_attachments_copied": result.total_attachments_copied,
         "skipped_count": result.skipped_count,
-        "safety_copy_path": str(result.safety_copy_path) if result.safety_copy_path else None,
+        "undo_folder": str(result.undo_folder) if result.undo_folder else None,
         "conversion_warnings": list(result.conversion_warnings),
     }
     if result.injection_stats is not None:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import platform
 import plistlib
-import shutil
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +14,7 @@ from green2blue.exceptions import (
     InvalidBackupError,
     MultipleBackupsError,
 )
+from green2blue.ios.undo import last_run
 from green2blue.user_paths import looks_like_path_text, normalize_user_path
 
 logger = logging.getLogger(__name__)
@@ -130,7 +130,7 @@ def find_backup(
     """Find a specific backup or auto-select the best candidate.
 
     When no backup is specified, selects the most recent backup that has
-    not yet been injected (no ``.restore_checkpoint_`` sibling). If all
+    not yet been injected. If all
     backups have been injected, falls back to the most recent overall.
 
     Args:
@@ -177,64 +177,6 @@ def find_backup(
     if not backups:
         raise BackupNotFoundError("No iPhone backups found.")
     return backups[0]
-
-
-def has_restore_checkpoint(backup_path: Path) -> bool:
-    """Check if a backup has a restore checkpoint (previous green2blue safety copy).
-
-    Args:
-        backup_path: Path to the backup directory.
-
-    Returns:
-        True if a sibling directory matches ``{name}.restore_checkpoint_*``.
-    """
-    prefix = f"{backup_path.name}.restore_checkpoint_"
-    parent = backup_path.parent
-    if not parent.exists():
-        return False
-    return any(entry.is_dir() and entry.name.startswith(prefix) for entry in parent.iterdir())
-
-
-def create_safety_copy(backup_path: Path) -> Path:
-    """Create a safety copy of the backup directory.
-
-    Args:
-        backup_path: Path to the original backup.
-
-    Returns:
-        Path to the safety copy.
-    """
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    safety_path = backup_path.parent / f"{backup_path.name}.restore_checkpoint_{timestamp}"
-    logger.info("Creating safety copy: %s", safety_path)
-    shutil.copytree(backup_path, safety_path, symlinks=True)
-    return safety_path
-
-
-_STASH_DIR = Path.home() / ".green2blue_safety_copies"
-
-
-def stash_safety_copy(safety_copy_path: Path) -> Path:
-    """Move a safety copy out of the MobileSync/Backup directory.
-
-    Finder shows all backup directories as separate restore options, which
-    confuses users. This moves the safety copy to a hidden stash directory
-    so only the modified backup appears in Finder.
-
-    Returns:
-        New path of the stashed safety copy.
-    """
-    _STASH_DIR.mkdir(parents=True, exist_ok=True)
-    dest = _STASH_DIR / safety_copy_path.name
-    if dest.exists():
-        # Append a counter to avoid collisions
-        i = 1
-        while dest.exists():
-            dest = _STASH_DIR / f"{safety_copy_path.name}_{i}"
-            i += 1
-    logger.info("Stashing safety copy: %s -> %s", safety_copy_path, dest)
-    shutil.move(str(safety_copy_path), str(dest))
-    return dest
 
 
 def validate_backup(backup_path: Path) -> None:
@@ -295,7 +237,7 @@ def _backup_sort_key(info: BackupInfo) -> str:
 
 def _backup_selection_key(info: BackupInfo) -> tuple[int, str, str]:
     """Sort usable backups the same way auto-selection prefers them."""
-    return (0 if has_restore_checkpoint(info.path) else 1, _backup_sort_key(info), info.udid)
+    return (0 if last_run(info.path) else 1, _backup_sort_key(info), info.udid)
 
 
 def _read_backup_info(path: Path) -> BackupInfo:

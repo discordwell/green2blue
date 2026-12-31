@@ -293,8 +293,4 @@ class ConversionResult:
     handles: list[iOSHandle] = field(default_factory=list)
     chats: list[iOSChat] = field(default_factory=list)
     skipped_count: int = 0
-    duplicate_count: int = 0
-    invalid_address_count: int = 0
-    unsupported_count: int = 0
-    alphanumeric_sender_count: int = 0
     warnings: list[str] = field(default_factory=list)

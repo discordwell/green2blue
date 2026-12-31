@@ -48,6 +48,8 @@ def normalize_user_path(raw: str | Path, *, base_dir: Path | None = None) -> Pat
 
 def default_app_state_root() -> Path:
     """Return the per-user default root for durable green2blue artifacts."""
+    if override := os.environ.get("GREEN2BLUE_HOME"):
+        return Path(override).resolve()
     system = platform.system()
     if system == "Darwin":
         return (Path.home() / "Library" / "Application Support" / "green2blue").resolve()

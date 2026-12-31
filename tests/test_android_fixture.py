@@ -148,7 +148,7 @@ class TestFixturePipeline:
         assert result.total_messages_parsed == 6
         assert result.total_attachments_copied == 5
 
-    def test_negative_control_fixture_surfaces_missing_attachment_warning(self, tmp_dir):
+    def test_missing_picture_is_named_in_its_place_and_counted(self, tmp_dir):
         backup_dir = _create_full_backup(tmp_dir)
         zip_path = tmp_dir / "android_fixture_negative.zip"
         write_fixture_zip(zip_path, ("mms-missing-attachment",))
@@ -159,8 +159,7 @@ class TestFixturePipeline:
         )
 
         assert result.verification.passed
-        assert any(
-            "attachment files not found" in warning for warning in result.verification.warnings
-        )
+        assert result.account.files_missing == 1
+        assert result.account.balanced
         assert result.total_messages_parsed == 1
         assert result.total_attachments_copied == 0

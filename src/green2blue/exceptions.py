@@ -86,6 +86,18 @@ class InvalidBackupError(BackupError):
     )
 
 
+class UndoError(BackupError):
+    """The backup could not be put back as it was."""
+
+    hint = "The copies of the changed files are still there. Nothing was deleted."
+
+
+class NotEnoughSpaceError(BackupError):
+    """The disk is too full for the messages and pictures."""
+
+    hint = "Free some space on this disk and try again. Nothing was changed."
+
+
 class EncryptedBackupError(BackupError):
     """The backup is encrypted but no password was provided or decryption failed."""
 
@@ -129,10 +141,7 @@ class PhoneNormalizationError(ConversionError):
 class VerificationError(Green2BlueError):
     """Post-injection verification failed."""
 
-    hint = (
-        "The backup may be in an inconsistent state. "
-        "Restore from the safety copy in ~/.green2blue_safety_copies/ and try again."
-    )
+    hint = "The backup was put back as it was."
 
 
 # --- Crypto errors ---

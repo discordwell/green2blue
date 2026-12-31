@@ -26,6 +26,8 @@ green2blue converts Android SMS/MMS exports into iOS Messages database format an
 - **message_converter.py** — Android models → iOS models. Groups messages into conversations by normalized phone. Generates UUIDs. Maps Android type codes to iOS booleans. MIME→UTI mapping for attachments. **Direction:** only Android `INBOX` (SMS `type`/MMS `msg_box` == 1) is incoming; `SENT`/`DRAFT`/`OUTBOX`/`FAILED`/`QUEUED` are all owner-authored (`is_from_me=True`). The outgoing-bucket sets (`SMS_OUTGOING_TYPES`, `MMS_OUTGOING_BOXES`) live in `models.py` and are shared with the archive importer so both injection paths agree on direction.
 
 ### `ios/`
+- **undo.py** — What a backup held before a run, and how to put it back.
+- **working_copy.py** — Plain copies of sms.db and Manifest.db of an encrypted or plain backup; streams new files in, writes the databases back.
 - **backup.py** — Discover iPhone backups at platform-specific paths. Read metadata from Info.plist/Manifest.plist/Status.plist. Smart auto-selection: picks the most recent uninjected backup when multiple exist. Creates `.restore_checkpoint_` safety copies before modification. Filters out checkpoint directories from backup listings. Validate backup structure.
 - **sms_db.py** — Core injection into sms.db. Handle/chat creation with dedup (composite key `(id, service)` allows same phone as both SMS and iMessage). Message insertion with ~35 columns. Overwrite mode: UPDATE existing sacrifice messages preserving CK metadata. Attachment insertion. Join table management. Trigger drop/restore. Single-transaction safety. Generates `message_summary_info` and `attributedBody` blobs. Detection queries (`_detect_account_id`, etc.) are parameterized by service.
 - **attributed_body.py** — Generate `attributedBody` typedstream blobs (Apple NSArchiver format, NOT NSKeyedArchiver). Every iOS message with text has this blob; it contains an NSAttributedString with the text and `__kIMMessagePartAttributeName = 0` attribute. Uses the compact NSAttributedString (non-mutable) variant. Verified byte-identical against real iOS 26.2 sms.db (100% match on 7,499+ simple messages). Schema dynamically detected.
@@ -325,7 +327,7 @@ pymobiledevice3 is imported inside functions, not at module level. This keeps th
 4. **Single SQLite transaction** — All writes are atomic. Failure = full rollback.
 5. **Triggers dropped during injection** — iOS triggers call internal functions that would fail.
 6. **Content-hash deduplication** — `sha256(phone + timestamp + body)` prevents re-injection.
-7. **Safety copy before modification** — Full backup copy (`.restore_checkpoint_` suffix) is the ultimate escape hatch.
+7. **Undo instead of a full copy** — `ios/undo.py` copies the files a run will replace and writes down each file it adds, outside MobileSync. That restores the backup byte for byte without needing its size twice, also after a kill. The databases are changed on plain copies (`ios/working_copy.py`) and swapped in at the end
 8. **Temp file approach for encryption** — Decrypt to temp files, modify, re-encrypt. Reuses all existing SQLite-based logic unchanged.
 9. **Verify before re-encrypt** — Run integrity checks on decrypted data where SQLite queries are meaningful.
 10. **Interactive wizard for non-technical users** — No-args entry point guides through the full workflow with drag-and-drop ZIP input, automatic country detection, and platform-aware next-step instructions.

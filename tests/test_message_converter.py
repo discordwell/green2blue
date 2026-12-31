@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from green2blue.accounting import Account, LeftOut
 from green2blue.converter.message_converter import convert_messages
 from green2blue.converter.timestamp import unix_ms_to_ios_ns, unix_s_to_ios_ns
 from green2blue.models import (
@@ -335,17 +336,13 @@ class TestDuplicateDetection:
 
 
 class TestEdgeCases:
-    def test_bad_phone_skipped(self):
-        # Use a genuinely invalid numeric phone number; pure ASCII words like
-        # "invalid" are syntactically valid alphanumeric SMS sender IDs.
-        sms = _make_sms(address="12345678")
-        result = convert_messages([sms], country="XX")
-        assert len(result.messages) == 0
-        assert result.skipped_count == 1
-        assert result.invalid_address_count == 1
-        assert result.duplicate_count == 0
-        assert result.unsupported_count == 0
-        assert len(result.warnings) == 1
+    def test_number_that_fits_no_rule_is_kept_as_it_is(self):
+        result = convert_messages([_make_sms(address=" 123 456 78 ")], country="XX")
+        assert [m.handle_id for m in result.messages] == ["123 456 78"]
+
+    def test_message_without_sender_is_kept(self):
+        result = convert_messages([_make_sms(address="", body="Who was this?")])
+        assert [(m.handle_id, m.text) for m in result.messages] == [("Unknown", "Who was this?")]
 
     def test_empty_input(self):
         result = convert_messages([])
@@ -552,8 +549,6 @@ class TestAlphanumericSenders:
 
         assert len(result.messages) == len(senders)
         assert result.skipped_count == 0
-        assert result.invalid_address_count == 0
-        assert result.alphanumeric_sender_count == len(senders)
         assert result.warnings == []
 
         for msg, (sender, body) in zip(result.messages, senders, strict=True):
@@ -590,7 +585,6 @@ class TestAlphanumericSenders:
 
         assert len(result.messages) == 6
         assert result.skipped_count == 0
-        assert result.alphanumeric_sender_count == 3
 
         # +919876543210 and 9876543210 merge into one handle & chat
         # AD-AXISBK-S messages share one handle & chat (no duplicates)
@@ -623,21 +617,14 @@ class TestAlphanumericSenders:
         assert result.handles[0].id == "AD-AXISBK-S"
         assert result.handles[0].uncanonicalized_id == "AD-AXISBK-S"
 
-    def test_error_and_skip_breakdown(self):
-        valid_dup = _make_sms(address="Google", body="Same", date=1700000000000)
-        invalid_num = _make_sms(address="+123", body="Bad", date=1700000001000)
-        empty_mms = AndroidMMS(date=1700000002, msg_box=1, addresses=(), parts=())
-        result = convert_messages(
-            [valid_dup, valid_dup, invalid_num, empty_mms, "not-a-message"],  # type: ignore[list-item]
-            country="IN",
-        )
-        assert len(result.messages) == 1
-        assert result.alphanumeric_sender_count == 1
-        assert result.duplicate_count == 1
-        assert result.invalid_address_count == 1
-        assert result.unsupported_count == 2
-        assert result.skipped_count == 4
-        assert len(result.warnings) == 2
+    def test_account_names_each_reason(self):
+        twice = _make_sms(address="Google", body="Same", date=1700000000000)
+        odd = _make_sms(address="+123", body="Kept", date=1700000001000)
+        empty = AndroidMMS(date=1700000002, msg_box=1, addresses=(), parts=())
+        account = Account()
+        result = convert_messages([twice, twice, odd, empty], country="IN", account=account)
+        assert [m.text for m in result.messages] == ["Same", "Kept"]
+        assert account.left_out == {LeftOut.REPEATED: 1, LeftOut.EMPTY: 1}
 
     def test_indian_extended_short_codes_grouped_without_skipping(self):
         messages = [
@@ -651,7 +638,6 @@ class TestAlphanumericSenders:
         result = convert_messages(messages, country="IN")
         assert len(result.messages) == 6
         assert result.skipped_count == 0
-        assert result.invalid_address_count == 0
         assert result.warnings == []
         assert {h.id for h in result.handles} == {
             "59039518",

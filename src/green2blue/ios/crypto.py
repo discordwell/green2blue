@@ -18,7 +18,9 @@ import os
 import plistlib
 import struct
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
+from typing import IO
 
 from green2blue.exceptions import (
     CryptoDependencyError,
@@ -356,8 +358,6 @@ def encrypt_file_from_path(
     encryption_key: bytes,
     protection_class: int,
     class_keys: dict[int, bytes],
-    *,
-    chunk_size: int = 1024 * 1024,
 ) -> tuple[int, bytes]:
     """Encrypt a plaintext file from disk into a destination path.
 
@@ -365,52 +365,38 @@ def encrypt_file_from_path(
         Tuple of (plaintext_size, ciphertext_sha1_digest).
     """
     check_crypto_available()
+    file_key = _unwrap_file_key(encryption_key, protection_class, class_keys)
+    with plaintext_path.open("rb") as src, dest_path.open("wb") as dst:
+        return _encrypt_stream(src, dst, file_key)
 
+
+def _unwrap_file_key(
+    encryption_key: bytes, protection_class: int, class_keys: dict[int, bytes]
+) -> bytes:
     class_key = class_keys.get(protection_class)
     if not class_key:
         raise CryptoError(f"No class key for protection class {protection_class}")
-
-    wrapped_file_key = encryption_key[4:] if len(encryption_key) >= 4 else encryption_key
-
+    wrapped = encryption_key[4:] if len(encryption_key) >= 4 else encryption_key
     try:
-        file_key = aes_key_unwrap(class_key, wrapped_file_key)
+        return aes_key_unwrap(class_key, wrapped)
     except Exception as e:
         raise CryptoError(f"Failed to unwrap file key for encryption: {e}") from e
 
-    iv = b"\x00" * 16
-    cipher = Cipher(algorithms.AES(file_key), modes.CBC(iv))
-    encryptor = cipher.encryptor()
 
-    digest_hasher = hashlib.sha1()
-    plaintext_size = 0
-    buffered = b""
-
-    with plaintext_path.open("rb") as src, dest_path.open("wb") as dst:
-        while True:
-            chunk = src.read(chunk_size)
-            if not chunk:
-                break
-            plaintext_size += len(chunk)
-            buffered += chunk
-            full_len = len(buffered) - (len(buffered) % 16)
-            if full_len == 0:
-                continue
-            encrypted_chunk = encryptor.update(buffered[:full_len])
-            buffered = buffered[full_len:]
-            if encrypted_chunk:
-                dst.write(encrypted_chunk)
-                digest_hasher.update(encrypted_chunk)
-
-        pad_len = 16 - (len(buffered) % 16)
-        if pad_len == 0:
-            pad_len = 16
-        padded = buffered + bytes([pad_len] * pad_len)
-        encrypted_tail = encryptor.update(padded) + encryptor.finalize()
-        if encrypted_tail:
-            dst.write(encrypted_tail)
-            digest_hasher.update(encrypted_tail)
-
-    return plaintext_size, digest_hasher.digest()
+def _encrypt_stream(src: IO[bytes], dst: IO[bytes], file_key: bytes) -> tuple[int, bytes]:
+    encryptor = Cipher(algorithms.AES(file_key), modes.CBC(b"\x00" * 16)).encryptor()
+    digest = hashlib.sha1()
+    size = 0
+    while chunk := src.read(1 << 20):
+        size += len(chunk)
+        encrypted = encryptor.update(chunk)
+        dst.write(encrypted)
+        digest.update(encrypted)
+    pad = 16 - size % 16
+    encrypted = encryptor.update(bytes([pad]) * pad) + encryptor.finalize()
+    dst.write(encrypted)
+    digest.update(encrypted)
+    return size, digest.digest()
 
 
 class EncryptedBackup:
@@ -463,6 +449,11 @@ class EncryptedBackup:
             "Unlocked encrypted backup: %d class keys unwrapped",
             len(self.class_keys),
         )
+
+    @property
+    def manifest_key(self) -> tuple[bytes, int]:
+        """The wrapped key of Manifest.db and its protection class."""
+        return self._manifest_key, self._manifest_class
 
     def decrypt_manifest_db(self) -> Path:
         """Decrypt Manifest.db to a temporary file.
@@ -579,63 +570,21 @@ class EncryptedBackup:
 
     def encrypt_new_file_to_path(
         self,
-        source_path: Path,
+        source: Path | IO[bytes],
         dest_path: Path,
         protection_class: int = 3,
-        chunk_size: int = 1024 * 1024,
     ) -> tuple[int, bytes, bytes]:
-        """Encrypt a new file from disk directly into the backup path.
-
-        This avoids loading large attachment payloads fully into memory before
-        writing them into the encrypted backup.
+        """Encrypt a new file into the backup without holding it in memory.
 
         Returns:
             Tuple of (plaintext_size, encrypted_digest, encryption_key_blob).
         """
-        check_crypto_available()
-
-        class_key = self.class_keys.get(protection_class)
-        if not class_key:
-            raise CryptoError(f"No class key for protection class {protection_class}")
-
-        file_key = os.urandom(32)
-        wrapped = aes_key_wrap(class_key, file_key)
-        enc_key_blob = struct.pack("<I", protection_class) + wrapped
-
-        iv = b"\x00" * 16
-        cipher = Cipher(algorithms.AES(file_key), modes.CBC(iv))
-        encryptor = cipher.encryptor()
-
-        digest_hasher = hashlib.sha1()
-        plaintext_size = 0
-        buffered = b""
-
-        with source_path.open("rb") as src, dest_path.open("wb") as dst:
-            while True:
-                chunk = src.read(chunk_size)
-                if not chunk:
-                    break
-                plaintext_size += len(chunk)
-                buffered += chunk
-                full_len = len(buffered) - (len(buffered) % 16)
-                if full_len == 0:
-                    continue
-                encrypted_chunk = encryptor.update(buffered[:full_len])
-                buffered = buffered[full_len:]
-                if encrypted_chunk:
-                    dst.write(encrypted_chunk)
-                    digest_hasher.update(encrypted_chunk)
-
-            pad_len = 16 - (len(buffered) % 16)
-            if pad_len == 0:
-                pad_len = 16
-            padded = buffered + bytes([pad_len] * pad_len)
-            encrypted_tail = encryptor.update(padded) + encryptor.finalize()
-            if encrypted_tail:
-                dst.write(encrypted_tail)
-                digest_hasher.update(encrypted_tail)
-
-        return plaintext_size, digest_hasher.digest(), enc_key_blob
+        key_blob = self.generate_file_key(protection_class)
+        file_key = _unwrap_file_key(key_blob, protection_class, self.class_keys)
+        opened = source.open("rb") if isinstance(source, Path) else nullcontext(source)
+        with opened as src, dest_path.open("wb") as dst:
+            size, digest = _encrypt_stream(src, dst, file_key)
+        return size, digest, key_blob
 
     def re_encrypt_manifest_db(self, decrypted_path: Path) -> None:
         """Re-encrypt a modified Manifest.db back into the backup."""

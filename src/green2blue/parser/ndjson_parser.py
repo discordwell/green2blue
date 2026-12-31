@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Iterable
 from pathlib import Path
 
 from green2blue.exceptions import ParseError
@@ -28,41 +28,34 @@ def parse_ndjson(
     """Parse an NDJSON file, yielding Android message models.
 
     Malformed lines are logged as warnings and skipped.
-
-    Args:
-        path: Path to the messages.ndjson file.
-
-    Yields:
-        AndroidSMS or AndroidMMS for each valid message line.
     """
     path = Path(path)
     if not path.exists():
         raise ParseError(f"NDJSON file not found: {path}")
-
     with open(path, encoding="utf-8") as f:
-        for line_num, line in enumerate(f, start=1):
-            line = line.strip()
-            if not line:
-                continue
+        yield from parse_lines(f)
 
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError as e:
-                logger.warning("Line %d: invalid JSON, skipping: %s", line_num, e)
-                continue
 
+def parse_lines(
+    lines: Iterable[str],
+    on_unreadable: Callable[[int, str], None] | None = None,
+) -> Generator[AndroidSMS | AndroidMMS, None, None]:
+    """Parse NDJSON lines. ``on_unreadable`` is told of each line that holds no message."""
+    for line_num, line in enumerate(lines, start=1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
             if not isinstance(record, dict):
-                rtype = type(record).__name__
-                logger.warning("Line %d: expected object, got %s, skipping", line_num, rtype)
-                continue
-
-            try:
-                msg = _parse_record(record, line_num)
-                if msg is not None:
-                    yield msg
-            except (KeyError, ValueError, TypeError) as e:
-                logger.warning("Line %d: failed to parse record, skipping: %s", line_num, e)
-                continue
+                raise TypeError(f"expected object, got {type(record).__name__}")
+            msg = _parse_record(record)
+        except (KeyError, ValueError, TypeError, AttributeError) as e:
+            logger.warning("Line %d: unreadable, skipping: %s", line_num, e)
+            if on_unreadable is not None:
+                on_unreadable(line_num, str(e))
+            continue
+        yield msg
 
 
 def _is_mms_record(record: dict) -> bool:
@@ -77,27 +70,19 @@ def _is_mms_record(record: dict) -> bool:
     )
 
 
-def _parse_record(record: dict, line_num: int) -> AndroidSMS | AndroidMMS | None:
+def _parse_record(record: dict) -> AndroidSMS | AndroidMMS:
     """Classify and parse a single NDJSON record."""
     if _is_mms_record(record):
-        return _parse_mms(record, line_num)
-
-    # SMS detection: has body and address
-    if "body" in record and "address" in record:
-        return _parse_sms(record, line_num)
-
-    logger.warning(
-        "Line %d: record has neither SMS fields (body/address) "
-        "nor MMS fields (__parts/__sender_address), skipping",
-        line_num,
-    )
-    return None
+        return _parse_mms(record)
+    if "body" in record or "address" in record:
+        return _parse_sms(record)
+    raise ValueError("neither SMS fields (body/address) nor MMS fields (__parts/__sender_address)")
 
 
-def _parse_sms(record: dict, line_num: int) -> AndroidSMS:
+def _parse_sms(record: dict) -> AndroidSMS:
     """Parse an SMS record."""
-    address = str(record["address"])
-    body = str(record.get("body", ""))
+    address = str(record.get("address") or "")
+    body = str(record.get("body") or "")
     date = int(record["date"])
     msg_type = int(record.get("type", 1))
     read = int(record.get("read", 1))
@@ -126,7 +111,7 @@ def _parse_sms(record: dict, line_num: int) -> AndroidSMS:
     )
 
 
-def _parse_mms(record: dict, line_num: int) -> AndroidMMS:
+def _parse_mms(record: dict) -> AndroidMMS:
     """Parse an MMS record.
 
     Handles both the real SMS IE format (__sender_address + __recipient_addresses)

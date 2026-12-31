@@ -10,15 +10,13 @@ import pytest
 
 from green2blue.exceptions import BackupNotFoundError, InvalidBackupError
 from green2blue.ios.backup import (
-    create_safety_copy,
     find_backup,
     get_sms_db_hash,
-    has_restore_checkpoint,
     list_backups,
     scan_backups,
-    stash_safety_copy,
     validate_backup,
 )
+from green2blue.ios.undo import begin
 
 
 def _create_backup(
@@ -113,7 +111,7 @@ class TestListBackups:
         root.mkdir()
         old_path = _create_backup(root, "AAAA", date="2024-01-01T00:00:00Z")
         new_path = _create_backup(root, "BBBB", date="2024-06-01T00:00:00Z")
-        create_safety_copy(new_path)
+        begin(new_path, "Test iPhone", [new_path / "Manifest.db"]).finish()
 
         backups = list_backups(root)
 
@@ -206,29 +204,6 @@ class TestValidateBackup:
             validate_backup(path)
 
 
-class TestSafetyCopy:
-    def test_creates_copy(self, tmp_dir):
-        root = tmp_dir / "backups"
-        root.mkdir()
-        path = _create_backup(root, "ORIGINAL")
-        safety = create_safety_copy(path)
-        assert safety.exists()
-        assert safety != path
-        assert "restore_checkpoint" in safety.name
-
-        # Verify the copy has the same files
-        assert (safety / "Info.plist").exists()
-        assert (safety / "Manifest.db").exists()
-
-    def test_safety_copy_named_restore_checkpoint(self, tmp_dir):
-        """Safety copy uses the .restore_checkpoint_ naming pattern."""
-        root = tmp_dir / "backups"
-        root.mkdir()
-        path = _create_backup(root, "MY-BACKUP")
-        safety = create_safety_copy(path)
-        assert safety.name.startswith("MY-BACKUP.restore_checkpoint_")
-
-
 class TestListBackupsCheckpointFiltering:
     def test_list_backups_skips_restore_checkpoints(self, tmp_dir):
         """list_backups() should not return restore checkpoint directories."""
@@ -241,66 +216,6 @@ class TestListBackupsCheckpointFiltering:
         backups = list_backups(root)
         assert len(backups) == 1
         assert backups[0].udid == "REAL-BACKUP"
-
-
-class TestHasRestoreCheckpoint:
-    def test_has_restore_checkpoint(self, tmp_dir):
-        """has_restore_checkpoint() detects sibling checkpoint dirs."""
-        root = tmp_dir / "backups"
-        root.mkdir()
-        path = _create_backup(root, "INJECTED")
-        # No checkpoint yet
-        assert not has_restore_checkpoint(path)
-        # Create a checkpoint sibling
-        (root / "INJECTED.restore_checkpoint_20260101_000000_000000").mkdir()
-        assert has_restore_checkpoint(path)
-
-    def test_has_restore_checkpoint_ignores_unrelated(self, tmp_dir):
-        """Checkpoint dirs for other backups don't count."""
-        root = tmp_dir / "backups"
-        root.mkdir()
-        path = _create_backup(root, "MY-PHONE")
-        (root / "OTHER-PHONE.restore_checkpoint_20260101_000000_000000").mkdir()
-        assert not has_restore_checkpoint(path)
-
-
-class TestStashSafetyCopy:
-    def test_stash_moves_to_hidden_dir(self, tmp_dir, monkeypatch):
-        """stash_safety_copy moves the checkpoint out of the backup dir."""
-        import green2blue.ios.backup as backup_mod
-
-        stash_dir = tmp_dir / "stash"
-        monkeypatch.setattr(backup_mod, "_STASH_DIR", stash_dir)
-
-        root = tmp_dir / "backups"
-        root.mkdir()
-        safety = root / "PHONE.restore_checkpoint_20260314_000000_000000"
-        safety.mkdir()
-        (safety / "Info.plist").write_bytes(b"test")
-
-        stashed = stash_safety_copy(safety)
-        assert not safety.exists()
-        assert stashed.parent == stash_dir
-        assert (stashed / "Info.plist").read_bytes() == b"test"
-
-    def test_stash_handles_name_collision(self, tmp_dir, monkeypatch):
-        """Duplicate stash names get a counter suffix."""
-        import green2blue.ios.backup as backup_mod
-
-        stash_dir = tmp_dir / "stash"
-        monkeypatch.setattr(backup_mod, "_STASH_DIR", stash_dir)
-
-        stash_dir.mkdir()
-        name = "PHONE.restore_checkpoint_20260314_000000_000000"
-        (stash_dir / name).mkdir()  # pre-existing collision
-
-        root = tmp_dir / "backups"
-        root.mkdir()
-        safety = root / name
-        safety.mkdir()
-
-        stashed = stash_safety_copy(safety)
-        assert stashed.name == f"{name}_1"
 
 
 class TestSmartAutoSelect:
@@ -318,22 +233,23 @@ class TestSmartAutoSelect:
         """Auto-select prefers uninjected backups over already-injected ones."""
         root = tmp_dir / "backups"
         root.mkdir()
-        _create_backup(root, "INJECTED", device_name="Injected iPhone", date="2026-02-28T00:00:00Z")
+        used = _create_backup(
+            root, "INJECTED", device_name="Injected iPhone", date="2026-02-28T00:00:00Z"
+        )
         _create_backup(root, "FRESH", device_name="Fresh iPhone", date="2024-01-01T00:00:00Z")
-        # Mark INJECTED as already having a checkpoint
-        (root / "INJECTED.restore_checkpoint_20260228_000000_000000").mkdir()
+        begin(used, "Injected iPhone", [used / "Manifest.db"]).finish()
         backup = find_backup(backup_root=root)
-        # Should pick FRESH despite being older, because INJECTED already has a checkpoint
+        # FRESH is older, but the messages are already in INJECTED.
         assert backup.udid == "FRESH"
 
     def test_find_backup_all_injected_picks_most_recent(self, tmp_dir):
         """When all backups are injected, pick the most recent."""
         root = tmp_dir / "backups"
         root.mkdir()
-        _create_backup(root, "OLD-INJ", date="2024-01-01T00:00:00Z")
-        _create_backup(root, "NEW-INJ", date="2026-02-28T00:00:00Z")
-        (root / "OLD-INJ.restore_checkpoint_20240101_000000_000000").mkdir()
-        (root / "NEW-INJ.restore_checkpoint_20260228_000000_000000").mkdir()
+        old = _create_backup(root, "OLD-INJ", date="2024-01-01T00:00:00Z")
+        new = _create_backup(root, "NEW-INJ", date="2026-02-28T00:00:00Z")
+        for path in (old, new):
+            begin(path, "iPhone", [path / "Manifest.db"]).finish()
         backup = find_backup(backup_root=root)
         assert backup.udid == "NEW-INJ"
 

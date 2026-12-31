@@ -350,7 +350,7 @@ class TestWizardHappyPath:
             mock_result.overwrite_stats = None
             mock_result.total_attachments_copied = 0
             mock_result.verification = MagicMock(passed=True)
-            mock_result.safety_copy_path = tmp_dir / "safety"
+            mock_result.undo_folder = tmp_dir / "safety"
             mock_pipeline.return_value = mock_result
 
             ret = run_wizard()
@@ -406,7 +406,7 @@ class TestWizardHappyPath:
             mock_result.overwrite_stats = None
             mock_result.total_attachments_copied = 0
             mock_result.verification = MagicMock(passed=True)
-            mock_result.safety_copy_path = tmp_dir / "safety"
+            mock_result.undo_folder = tmp_dir / "safety"
             mock_pipeline.return_value = mock_result
 
             ret = run_wizard()
@@ -460,7 +460,7 @@ class TestWizardHappyPath:
             mock_result.overwrite_stats = None
             mock_result.total_attachments_copied = 0
             mock_result.verification = MagicMock(passed=True)
-            mock_result.safety_copy_path = tmp_dir / "safety"
+            mock_result.undo_folder = tmp_dir / "safety"
             mock_pipeline.return_value = mock_result
 
             ret = run_wizard()
@@ -538,7 +538,7 @@ class TestWizardHappyPath:
             mock_result.overwrite_stats = None
             mock_result.total_attachments_copied = 0
             mock_result.verification = MagicMock(passed=True)
-            mock_result.safety_copy_path = tmp_dir / "safety"
+            mock_result.undo_folder = tmp_dir / "safety"
             mock_run_workflow.return_value = MagicMock(
                 pipeline_result=mock_result,
                 render_verification=MagicMock(
@@ -638,7 +638,7 @@ class TestWizardHappyPath:
             mock_result.overwrite_stats = None
             mock_result.total_attachments_copied = 0
             mock_result.verification = MagicMock(passed=True)
-            mock_result.safety_copy_path = tmp_dir / "safety"
+            mock_result.undo_folder = tmp_dir / "safety"
             mock_pipeline.return_value = mock_result
 
             ret = run_wizard()
@@ -667,7 +667,7 @@ class TestWizardHappyPath:
         mock_result.overwrite_stats = None
         mock_result.total_attachments_copied = 0
         mock_result.verification = MagicMock(passed=True, errors=())
-        mock_result.safety_copy_path = None
+        mock_result.undo_folder = None
 
         with (
             patch("green2blue.wizard._step_offer_device_restore") as mock_offer_restore,
@@ -740,7 +740,7 @@ class TestWizardHappyPath:
             mock_result.overwrite_stats = None
             mock_result.total_attachments_copied = 0
             mock_result.verification = MagicMock(passed=True)
-            mock_result.safety_copy_path = None
+            mock_result.undo_folder = None
             mock_pipeline.return_value = mock_result
 
             ret = run_wizard()
@@ -787,7 +787,7 @@ class TestWizardEncryptedBackup:
             mock_result.overwrite_stats = None
             mock_result.total_attachments_copied = 0
             mock_result.verification = MagicMock(passed=True)
-            mock_result.safety_copy_path = None
+            mock_result.undo_folder = None
             mock_pipeline.return_value = mock_result
 
             ret = run_wizard()

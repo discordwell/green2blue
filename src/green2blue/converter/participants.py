@@ -12,7 +12,6 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from green2blue.exceptions import PhoneNormalizationError
 from green2blue.models import MMS_OUTGOING_BOXES, AndroidMMS
 
 _FROM = 137
@@ -24,7 +23,6 @@ class Parties:
 
     sender: str | None
     recipients: tuple[str, ...]
-    unreadable: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -51,21 +49,16 @@ class Participants:
 
 
 def read_parties(mms: AndroidMMS, normalize: Callable[[str], str]) -> Parties:
-    """Normalize the addresses of one MMS, keeping apart those that cannot be."""
+    """Normalize the addresses of one MMS."""
     sender = None
     recipients: list[str] = []
-    unreadable: list[str] = []
     for entry in mms.addresses:
-        try:
-            address = normalize(entry.address)
-        except PhoneNormalizationError:
-            unreadable.append(entry.address)
-            continue
+        address = normalize(entry.address)
         if entry.type == _FROM:
             sender = address
         elif address not in recipients:
             recipients.append(address)
-    return Parties(sender, tuple(recipients), tuple(unreadable))
+    return Parties(sender, tuple(recipients))
 
 
 def find_participants(
