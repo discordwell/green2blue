@@ -504,6 +504,14 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Transfer SMS/MMS/RCS messages from Android to iPhone.",
     )
     parser.add_argument("--version", action="version", version=f"green2blue {__version__}")
+    parser.add_argument(
+        "--self-test",
+        dest="func",
+        action="store_const",
+        const=_cmd_self_test,
+        default=argparse.SUPPRESS,
+        help="Move invented messages into an invented backup, undo it, and say whether it worked",
+    )
 
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
@@ -1404,6 +1412,14 @@ def _build_parser() -> argparse.ArgumentParser:
     quickstart_parser.set_defaults(func=_cmd_quickstart)
 
     return parser
+
+
+def _cmd_self_test(args: argparse.Namespace) -> int:
+    """Prove that this program works on this computer, in one line."""
+    from green2blue.testing.self_test import run
+
+    logging.getLogger().setLevel(logging.ERROR)
+    return run()
 
 
 def _cmd_wizard(args: argparse.Namespace) -> int:

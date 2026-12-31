@@ -53,6 +53,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "green2blue.testing" = ["assets/*"]
+"green2blue.window" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
