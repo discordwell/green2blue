@@ -11,10 +11,10 @@ Strategy:
 
 Usage:
     # Phase 1: Modify messages in backup
-    python scripts/wet_test_overwrite.py --password glorious1
+    python scripts/wet_test_overwrite.py --password <backup password>
 
     # Phase 2: After restore + iCloud sync, check what survived
-    python scripts/wet_test_overwrite.py --diagnose --password glorious1
+    python scripts/wet_test_overwrite.py --diagnose --password <backup password>
 """
 from __future__ import annotations
 

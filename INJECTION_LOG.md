@@ -1,8 +1,8 @@
 # Injection Test Log
 
 ## Device
-- **Phone**: Robert's iPhone (iPhone 12, iPhone13,2)
-- **UDID**: 00008101-000E60C43C40001E
+- **Phone**: Test iPhone (iPhone 12, iPhone13,2)
+- **UDID**: <UDID>
 - **iOS**: 26.2.1 (Build 23C71)
 - **Backup password**: (encrypted, password known)
 
