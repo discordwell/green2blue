@@ -17,12 +17,13 @@ green2blue converts Android SMS/MMS exports into iOS Messages database format an
 ## Module Responsibilities
 
 ### `parser/`
-- **zip_reader.py** — Extract and validate SMS Import/Export ZIP archives. Ensures `messages.ndjson` exists.
+- **zip_reader.py** — Read an export where it lies, as a ZIP or as the folder Safari unpacked it to. Pictures are streamed out of the ZIP; only the tools that edit an export extract files.
 - **ndjson_parser.py** — Stream-parse NDJSON line by line. Classifies records as SMS (has `body`+`address`) or MMS (has `__parts`+`__sender_address`/`__recipient_addresses` or legacy `__addresses`). Detects RCS messages heuristically. Yields frozen dataclasses.
 
 ### `converter/`
 - **phone.py** — E.164 phone normalization without external dependencies. Country calling code table for 40+ countries. Handles parentheses, dashes, spaces, dots, short codes.
 - **timestamp.py** — Android epoch milliseconds ↔ iOS CoreData nanoseconds (since 2001-01-01). Formula: `ios_ns = (unix_ms / 1000 - 978307200) * 1_000_000_000`.
+- **participants.py** — Find the owner's own number and the members of each group from the whole export, so that a group stays one conversation.
 - **message_converter.py** — Android models → iOS models. Groups messages into conversations by normalized phone. Generates UUIDs. Maps Android type codes to iOS booleans. MIME→UTI mapping for attachments. **Direction:** only Android `INBOX` (SMS `type`/MMS `msg_box` == 1) is incoming; `SENT`/`DRAFT`/`OUTBOX`/`FAILED`/`QUEUED` are all owner-authored (`is_from_me=True`). The outgoing-bucket sets (`SMS_OUTGOING_TYPES`, `MMS_OUTGOING_BOXES`) live in `models.py` and are shared with the archive importer so both injection paths agree on direction.
 
 ### `ios/`
@@ -34,14 +35,14 @@ green2blue converts Android SMS/MMS exports into iOS Messages database format an
 - **message_summary.py** — Generate `message_summary_info` binary plist blobs. Every iOS message with text has this blob; it contains metadata keys (`cmmS\x10`, `cmmAO`, etc.). For SMS messages, the minimal blob `{'cmmS\x10': 0, 'cmmAO': 0}` matches 80%+ of real iOS messages. The schema is dynamically detected so older iOS versions without this column are unaffected.
 - **manifest.py** — Update Manifest.db with new file sizes (sms.db) and new entries (attachments). Computes fileID as `SHA1('{domain}-{relativePath}')`. Creates `flags=2` directory entries for all parent paths of injected attachments (required by iOS restore).
 - **plist_utils.py** — NSKeyedArchiver binary plist construction for MBFile objects. Uses plistlib roundtrip for digest patching (avoiding raw byte search corruption). Raw patching used only for Size/LastModified when no digest change needed.
-- **attachment.py** — Copy MMS binary files from ZIP into backup directory structure. Path: `{backup}/{hash[:2]}/{hash}`.
 - **prepare_sync.py** — Post-injection CK metadata reset for the iCloud sync reset workflow. Drops triggers, resets injected message/attachment/chat CK state, restores triggers.
 - **crypto.py** — Encrypted backup support (optional). Keybag parsing, PBKDF2 key derivation, AES key unwrap (RFC3394), AES-256-CBC file decrypt/re-encrypt.
 - **device.py** — Direct device communication via pymobiledevice3 (optional). USB backup creation, restore with correct flags, synthetic backup push. Lazy imports for optional dependency.
 - **mbdb.py** — Manifest.mbdb binary format (version 2.4) for synthetic/partial backups. MbdbRecord serialization, SyntheticBackup builder with auto-generated plists and keybag.
 
 ### Top-level
-- **pipeline.py** — Orchestrates full flow: find backup → safety copy → parse → convert → inject → copy attachments → update manifest → verify.
+- **pipeline.py** — The move from start to end, the same for encrypted and plain backups: open plain copies of the databases → read and convert the export → keep an undo point → write the messages → stream the pictures in → check → swap the databases in → open the finished backup again and count. Any exception, also one from the progress callback, puts the backup back.
+- **accounting.py** — What became of each line of an export: in the backup, or left out with a reason. A run whose sum does not add up is undone.
 - **verify.py** — Post-injection checks: SQLite integrity, foreign key consistency, join table consistency, attachment files exist, `chat_service` index consistency, and Manifest.db entry/digest. Each check wraps its sqlite connection in `contextlib.closing` so handles are released even on the error path.
 - **cli.py** — argparse CLI with subcommands: `inject`, `list-backups`, `inspect`, `review`, `archive`, `corpus`, `verify`, `diagnose`, `prepare-sync`, `device`, `wizard`, `quickstart`. Smart no-args behavior: launches wizard on TTY, suggests `inject` for bare .zip args. Inject args split into "Common options" and "Advanced options" groups. Interactive backup confirmation on inject (skip with `--yes`/`-y`, `--backup`, or non-TTY stdin).
 - **wizard.py** — Interactive guided flow for non-technical users. Steps: welcome → ZIP drag-and-drop → inspect → optional browser review checkpoint → country detection → backup selection → encryption handling → confirm → inject → next steps. Auto-detects country from phone number pre-scan.
@@ -51,6 +52,15 @@ green2blue converts Android SMS/MMS exports into iOS Messages database format an
 - **user_paths.py** — User-facing path normalization (strip quotes, unescape drag-and-drop spaces, expand `~`, detect path-like input) and default storage locations (app state root) used for reviewed exports and other generated artifacts.
 - **models.py** — All dataclasses: Android (`AndroidSMS`, `AndroidMMS`, `MMSPart`, `MMSAddress`) and iOS (`iOSMessage`, `iOSHandle`, `iOSChat`, `iOSAttachment`). Also `InjectionMode` enum (insert, overwrite, clone), `CKStrategy` enum (none, fake-synced, pending-upload, icloud-reset), and `generate_ck_record_id()` helper.
 - **exceptions.py** — Hierarchy with user-friendly `hint` attributes.
+
+### `window/`
+What a person sees who starts green2blue by double click.
+- **app.py** — Start the window, for real or with an invented phone (`--demo`).
+- **server.py** — A small web server on 127.0.0.1. Every question needs the token from the page's address and the right Host, so other web pages get nothing. Programs are opened by name from a fixed list.
+- **session.py** — What the window knows: exports and backups found, the checked password, the running move. The page asks for its state once a second.
+- **preview.py** — Find exports in Downloads and on the desktop, and say what is in one by converting it the way the move will.
+- **shell.py** — Show the page in a window of its own, else in the browser.
+- **static/** — The page. `pictures.js` draws the screens of both phones and the computer; the numbered dots in a drawing match the numbered instructions beside it.
 
 ### `archive/`
 The canonical archive is a target-neutral SQLite store that lets message histories from multiple sources be merged and re-exported to either platform. Backs `green2blue archive`.
@@ -165,20 +175,13 @@ User password
 
 ### Encrypted Pipeline Steps
 
-1. Parse keybag from `Manifest.plist`
-2. Derive encryption key from password (PBKDF2, two rounds)
-3. Unwrap class keys using derived key
-4. Decrypt Manifest.db → temp file (using ManifestKey)
-5. Read sms.db's EncryptionKey + ProtectionClass from Manifest.db
-6. Decrypt sms.db → temp file
-7. Create safety copy of entire backup
-8. Inject messages into temp sms.db (identical to unencrypted path)
-9. Copy+encrypt attachments (each gets a fresh random per-file key)
-10. Update Manifest.db entries (sms.db size, attachment entries with encryption keys)
-11. Verify integrity on decrypted temp files
-12. Re-encrypt sms.db → backup
-13. Re-encrypt Manifest.db → backup
-14. Clean up temp files
+1. `EncryptedBackup.unlock()` derives the key from the password and unwraps the class keys
+2. `WorkingCopy` decrypts Manifest.db and sms.db to a temporary folder
+3. `undo.begin()` copies the encrypted originals of both, outside MobileSync
+4. Messages go into the plain sms.db; pictures are encrypted straight from the ZIP into the backup, each written down in the undo journal first
+5. The checks run on the plain databases
+6. Both databases are encrypted beside the originals, their hashes go into the journal, and then they are swapped in
+7. The finished backup is decrypted once more and counted
 
 ### New Attachment Encryption
 

@@ -34,7 +34,6 @@ a = Analysis(
         'green2blue.converter.timestamp',
         'green2blue.ios.backup',
         'green2blue.ios.sms_db',
-        'green2blue.ios.attachment',
         'green2blue.ios.manifest',
         'green2blue.ios.attributed_body',
         'green2blue.ios.message_summary',
