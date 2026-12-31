@@ -585,7 +585,7 @@ def _build_mms_review_message(
         text_value = raw_part.get("text")
         if isinstance(text_value, str) and text_value:
             text_parts.append(text_value)
-        source_path = _resolve_attachment_source(export, raw_part.get("_data"))
+        source_path = export.media_path(raw_part.get("_data"))
         if source_path is not None:
             attachment_sources.append((part_index, source_path))
 
@@ -692,31 +692,6 @@ def _mms_addresses(record: dict[str, object]) -> list[str]:
             if address and address not in addresses:
                 addresses.append(address)
     return addresses
-
-
-def _resolve_attachment_source(export: ExtractedExport, data_path: object) -> Path | None:
-    if export.data_dir is None or not isinstance(data_path, str) or not data_path:
-        return None
-
-    raw = Path(data_path)
-    candidates: list[Path] = []
-    if raw.is_absolute():
-        candidates.append(export.data_dir / raw.name)
-    else:
-        candidates.append(export.temp_dir / raw)
-        if raw.parts and raw.parts[0] == "data":
-            candidates.append(export.data_dir / Path(*raw.parts[1:]))
-        candidates.append(export.data_dir / raw.name)
-
-    seen: set[Path] = set()
-    for candidate in candidates:
-        candidate = candidate.resolve()
-        if candidate in seen:
-            continue
-        seen.add(candidate)
-        if candidate.exists():
-            return candidate
-    return None
 
 
 def _export_attachment_name(message_id: str, part_index: int, part: dict[str, object]) -> str:

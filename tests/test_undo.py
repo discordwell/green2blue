@@ -57,7 +57,8 @@ def test_every_line_is_accounted_for(export, phone):
     assert first.photos == tally.photos
     assert first.files_missing == tally.missing_photos
     assert first.groups == len(tally.groups)
-    assert first.left_out == {LeftOut.REPEATED: 1, LeftOut.UNREADABLE: 1}
+    assert first.files == tally.files
+    assert first.left_out == tally.left_out
 
     again = run_pipeline(path, str(backup), password=password).account
     assert (again.messages, again.photos) == (0, 0)

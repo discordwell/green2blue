@@ -8,6 +8,7 @@ that, the backup is put back as it was.
 
 from __future__ import annotations
 
+import io
 import logging
 import shutil
 import sqlite3
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from green2blue.accounting import Account, LeftOut
-from green2blue.converter.message_converter import convert_messages
+from green2blue.converter.message_converter import FindMedia, Media, convert_messages
 from green2blue.exceptions import (
     EncryptedBackupError,
     NotEnoughSpaceError,
@@ -28,7 +29,7 @@ from green2blue.ios.backup import BackupInfo, find_backup, validate_backup
 from green2blue.ios.manifest import ManifestDB, compute_file_id
 from green2blue.ios.sms_db import CloneStats, InjectionStats, OverwriteStats, SMSDatabase
 from green2blue.ios.working_copy import WorkingCopy
-from green2blue.models import CKStrategy, ConversionResult, InjectionMode
+from green2blue.models import CKStrategy, ConversionResult, InjectionMode, MMSPart
 from green2blue.parser.ndjson_parser import parse_lines
 from green2blue.parser.zip_reader import ExtractedExport, open_export_zip
 from green2blue.verify import VerificationResult, verify_backup
@@ -147,14 +148,13 @@ def run_pipeline(
         result.account.lines = len(messages) + result.account.left_out[LeftOut.UNREADABLE]
         tell("export_parsed", "Read the Android export.", messages_parsed=len(messages))
 
-        media_size = _media_sizes(export) if include_attachments else None
         conversion = convert_messages(
             messages,
             country,
             skip_duplicates,
             ck_strategy=ck_strategy,
             service=service,
-            media_size=media_size,
+            find_media=_media_finder(export) if include_attachments else None,
             account=result.account,
         )
         del messages
@@ -239,12 +239,18 @@ def run_pipeline(
     return result
 
 
-def _media_sizes(export: ExtractedExport) -> Callable[[str | None, str | None], int]:
-    def size(data_path: str | None, display_name: str | None) -> int:
-        member = export.find_media(data_path, display_name)
-        return export.media_size(member) if member else 0
+def _media_finder(export: ExtractedExport) -> FindMedia:
+    owner: dict[str, str | None] = {}
 
-    return size
+    def find(part: MMSPart) -> Media | None:
+        member = export.find_media(part.data_path, part.filename)
+        size = export.media_size(member) if member else 0
+        # When two pictures come to the same name, the export holds only the first.
+        if not size or owner.setdefault(member, part.data_path) != part.data_path:
+            return None
+        return Media(member, size)
+
+    return find
 
 
 def _require_space(backup: BackupInfo, work: WorkingCopy, media: int) -> None:
@@ -308,10 +314,13 @@ def _add_attachments(
         for msg in conversion.messages:
             for att in msg.attachments:
                 # A message that was already on the iPhone brings no second picture.
-                member = export.find_media(att.source_data_path, att.transfer_name)
-                if att.guid not in written or member is None:
+                if att.guid not in written:
                     continue
-                with export.open_media(member) as content:
+                with (
+                    export.open_media(att.source_data_path)
+                    if att.inline_content is None
+                    else io.BytesIO(att.inline_content)
+                ) as content:
                     sizes[att.guid] = work.add_file(
                         domain, att.filename.removeprefix("~/"), content, manifest, point
                     )

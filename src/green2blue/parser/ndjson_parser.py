@@ -61,12 +61,19 @@ def parse_lines(
 def _is_mms_record(record: dict) -> bool:
     """Check if a record is an MMS message.
 
-    SMS IE uses __parts, __sender_address, __recipient_addresses for MMS.
-    We also accept the legacy __addresses format for compatibility.
+    ``m_type`` is there in every MMS, also in one without addresses and parts. The
+    legacy ``__addresses`` format is accepted as well.
     """
     return any(
         key in record
-        for key in ("__parts", "__addresses", "__sender_address", "__recipient_addresses")
+        for key in (
+            "m_type",
+            "msg_box",
+            "__parts",
+            "__addresses",
+            "__sender_address",
+            "__recipient_addresses",
+        )
     )
 
 
@@ -76,38 +83,65 @@ def _parse_record(record: dict) -> AndroidSMS | AndroidMMS:
         return _parse_mms(record)
     if "body" in record or "address" in record:
         return _parse_sms(record)
-    raise ValueError("neither SMS fields (body/address) nor MMS fields (__parts/__sender_address)")
+    raise ValueError("neither SMS fields (body/address) nor MMS fields (m_type/__parts)")
+
+
+def _number(record: dict, column: str, default: int | None = None) -> int | None:
+    """A column that holds a number. An empty or odd one must not cost the message."""
+    try:
+        return int(record[column])
+    except (KeyError, TypeError, ValueError):
+        return default
+
+
+def _thread_id(record: dict) -> int | None:
+    thread_id = _number(record, "thread_id")
+    return thread_id if thread_id and thread_id > 0 else None
+
+
+def _header_text(value: object) -> str | None:
+    """Text from an MMS header, which Android keeps as one Latin-1 letter for each byte."""
+    if not value:
+        return None
+    text = str(value)
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return text
+
+
+def _subject(value: object) -> str | None:
+    """A subject that somebody wrote. Phones and Google Messages also put marks there."""
+    text = (_header_text(value) or "").strip()
+    if text.startswith("proto:") or text.strip("()").casefold() in ("no subject", "nosubject"):
+        return None
+    return text or None
 
 
 def _parse_sms(record: dict) -> AndroidSMS:
     """Parse an SMS record."""
-    address = str(record.get("address") or "")
-    body = str(record.get("body") or "")
-    date = int(record["date"])
-    msg_type = int(record.get("type", 1))
-    read = int(record.get("read", 1))
-
-    date_sent = None
-    if record.get("date_sent") is not None:
-        date_sent = int(record["date_sent"])
-
-    sub_id = None
-    if record.get("sub_id") is not None:
-        sub_id = int(record["sub_id"])
-
-    thread_id = None
-    if record.get("thread_id") is not None:
-        thread_id = int(record["thread_id"])
-
     return AndroidSMS(
-        address=address,
-        body=body,
-        date=date,
-        type=msg_type,
-        read=read,
-        date_sent=date_sent,
-        sub_id=sub_id,
-        thread_id=thread_id,
+        address=str(record.get("address") or ""),
+        body=str(record.get("body") or ""),
+        date=int(record["date"]),
+        type=_number(record, "type", 1),
+        read=_number(record, "read", 1),
+        date_sent=_number(record, "date_sent"),
+        sub_id=_number(record, "sub_id"),
+        thread_id=_thread_id(record),
+        row_id=_number(record, "_id"),
+        subject=_subject(record.get("subject")),
+    )
+
+
+def _parse_part(part: dict) -> MMSPart:
+    content_type = str(part.get("ct") or "application/octet-stream")
+    return MMSPart(
+        content_type=content_type.split(";", 1)[0].strip().lower(),
+        text=part.get("text"),
+        data_path=part.get("_data"),
+        filename=_header_text(part.get("cl") or part.get("fn") or part.get("name")),
+        charset=part.get("chset"),
     )
 
 
@@ -117,51 +151,17 @@ def _parse_mms(record: dict) -> AndroidMMS:
     Handles both the real SMS IE format (__sender_address + __recipient_addresses)
     and the legacy format (__addresses array).
     """
-    date = int(record.get("date", 0))
-    msg_box = int(record.get("msg_box", 1))
-    read = int(record.get("read", 1))
-    sub = record.get("sub")
-    ct_t = record.get("ct_t")
-    thread_id = None
-    if record.get("thread_id") is not None:
-        thread_id = int(record["thread_id"])
-
-    date_sent = None
-    if record.get("date_sent") is not None:
-        date_sent = int(record["date_sent"])
-
-    # Parse parts
-    parts = []
-    for raw_part in record.get("__parts", []):
-        content_type = raw_part.get("ct", "application/octet-stream")
-        text = raw_part.get("text")
-        data_path = raw_part.get("_data")
-        # Filename can be in cl (content location), fn (filename), or name
-        filename = raw_part.get("cl") or raw_part.get("fn") or raw_part.get("name")
-        charset = raw_part.get("chset")
-        parts.append(
-            MMSPart(
-                content_type=content_type,
-                text=text,
-                data_path=data_path,
-                filename=filename,
-                charset=charset,
-            )
-        )
-
-    # Parse addresses — support both real SMS IE format and legacy format
-    addresses = [a for a in _parse_mms_addresses(record) if a.address != _OWNER_PLACEHOLDER]
-
     return AndroidMMS(
-        date=date,
-        msg_box=msg_box,
-        addresses=tuple(addresses),
-        parts=tuple(parts),
-        read=read,
-        sub=sub if sub else None,
-        thread_id=thread_id,
-        ct_t=ct_t,
-        date_sent=date_sent,
+        date=_number(record, "date", 0),
+        msg_box=_number(record, "msg_box", 1),
+        addresses=tuple(a for a in _parse_mms_addresses(record) if a.address != _OWNER_PLACEHOLDER),
+        parts=tuple(_parse_part(part) for part in record.get("__parts") or ()),
+        read=_number(record, "read", 1),
+        sub=_subject(record.get("sub")),
+        thread_id=_thread_id(record),
+        ct_t=record.get("ct_t"),
+        date_sent=_number(record, "date_sent"),
+        row_id=_number(record, "_id"),
     )
 
 
@@ -175,54 +175,20 @@ def _parse_mms_addresses(record: dict) -> list[MMSAddress]:
     Legacy/test format:
         __addresses: [{address, type, charset}, ...]
     """
-    addresses = []
-
-    # Real SMS IE format: __sender_address (object) + __recipient_addresses (array)
     sender = record.get("__sender_address")
     recipients = record.get("__recipient_addresses")
-
-    if sender or recipients:
-        if sender and isinstance(sender, dict):
-            addr = str(sender.get("address", ""))
-            if addr:
-                addresses.append(
-                    MMSAddress(
-                        address=addr,
-                        type=int(sender.get("type", 137)),
-                        charset=int(sender.get("charset", 106)),
-                    )
-                )
-
-        if recipients and isinstance(recipients, list):
-            for raw_addr in recipients:
-                if not isinstance(raw_addr, dict):
-                    continue
-                addr = str(raw_addr.get("address", ""))
-                if addr:
-                    addresses.append(
-                        MMSAddress(
-                            address=addr,
-                            type=int(raw_addr.get("type", 151)),
-                            charset=int(raw_addr.get("charset", 106)),
-                        )
-                    )
-        return addresses
-
-    # Legacy format: __addresses (array of objects)
-    for raw_addr in record.get("__addresses", []):
-        addr = str(raw_addr.get("address", ""))
-        addr_type = int(raw_addr.get("type", 151))
-        charset = int(raw_addr.get("charset", 106))
-        if addr:
-            addresses.append(
-                MMSAddress(
-                    address=addr,
-                    type=addr_type,
-                    charset=charset,
-                )
-            )
-
-    return addresses
+    raw = [(sender, 137), *((entry, 151) for entry in recipients or ())]
+    if not sender and not recipients:
+        raw = [(entry, 151) for entry in record.get("__addresses") or ()]
+    return [
+        MMSAddress(
+            address=str(entry["address"]),
+            type=_number(entry, "type", default_type),
+            charset=_number(entry, "charset", 106),
+        )
+        for entry, default_type in raw
+        if isinstance(entry, dict) and entry.get("address")
+    ]
 
 
 def count_messages(path: Path | str) -> dict[str, int]:
@@ -230,7 +196,7 @@ def count_messages(path: Path | str) -> dict[str, int]:
 
     Returns:
         Dict with keys 'sms', 'mms', 'rcs', 'unknown', 'errors', 'total'.
-        RCS count is best-effort (checks for rcs_* fields or Google Messages creator).
+        RCS messages are counted as SMS or MMS too.
     """
     counts = {"sms": 0, "mms": 0, "rcs": 0, "unknown": 0, "errors": 0, "total": 0}
     path = Path(path)
@@ -258,7 +224,7 @@ def count_messages(path: Path | str) -> dict[str, int]:
 
             if _is_mms_record(record):
                 counts["mms"] += 1
-            elif "body" in record and "address" in record:
+            elif "body" in record or "address" in record:
                 counts["sms"] += 1
             else:
                 counts["unknown"] += 1
@@ -270,10 +236,7 @@ def count_messages(path: Path | str) -> dict[str, int]:
 
 
 def _looks_like_rcs(record: dict) -> bool:
-    """Heuristic check if a record looks like an RCS message.
-
-    RCS messages in SMS IE have no explicit type marker. We detect them via:
-    - rcs_message_type field (vendor extension on some devices)
-    - creator=com.google.android.apps.messaging + certain MMS patterns
-    """
-    return any(k.startswith("rcs_") for k in record)
+    """RCS has no column of its own. Google Messages marks it in the transaction id."""
+    return str(record.get("tr_id") or "").startswith("proto:") or any(
+        key.startswith("rcs_") for key in record
+    )

@@ -14,11 +14,13 @@ import sqlite3
 import struct
 import tempfile
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from importlib.resources import files
 from pathlib import Path
 
+from green2blue.accounting import LeftOut
 from green2blue.ios.crypto import (
     Keybag,
     aes_key_wrap,
@@ -63,10 +65,10 @@ class ExportTally:
     texts: int = 0
     photos: int = 0
     photo_bytes: int = 0
-    repeats: int = 0
-    broken_lines: int = 0
+    files: int = 0
     missing_photos: int = 0
     groups: set[int] = field(default_factory=set)
+    left_out: Counter[LeftOut] = field(default_factory=Counter)
 
 
 def make_android_export(
@@ -113,15 +115,13 @@ def make_android_export(
             photo_files.append(name)
             tally.photos += 1
 
-    texts.append(_sms(1700000000, 900, ("", "72645"), False, "Your code is 481516"))
-    texts.append(_sms(1700000100, 901, ("", "AD-AXISBK-S"), False, "Your parcel is at the shop"))
     texts.append(texts[0])
-    tally.texts += 2
-    tally.repeats += 1
+    tally.left_out[LeftOut.REPEATED] += 1
     media.append(_mms(rng, 1700000200, 1, [people[0]], False, photo="PART_gone.jpg"))
     tally.missing_photos += 1
     media.append('{"date": "17000003')
-    tally.broken_lines += 1
+    tally.left_out[LeftOut.UNREADABLE] += 1
+    _add_awkward(texts, media, photo_files, tally, people)
 
     lines = texts + media
     tally.lines = len(lines)
@@ -130,10 +130,10 @@ def make_android_export(
         for i, name in enumerate(photo_files):
             if photo_bytes is None:
                 data = pictures[i % len(pictures)]
-                zf.writestr(f"data/{name}", data)
+                zf.writestr(_member(name), data)
                 tally.photo_bytes += len(data)
                 continue
-            with zf.open(zipfile.ZipInfo(f"data/{name}"), "w", force_zip64=True) as out:
+            with zf.open(zipfile.ZipInfo(_member(name)), "w", force_zip64=True) as out:
                 left = photo_bytes
                 out.write(struct.pack(">Q", i))
                 left -= 8
@@ -141,6 +141,60 @@ def make_android_export(
                     left -= out.write(block[: min(left, len(block))])
             tally.photo_bytes += photo_bytes
     return tally
+
+
+def _member(name: str) -> str:
+    """The app reads a file's path as a web address, and cuts its name there."""
+    return f"data/{name.split('#')[0]}"
+
+
+def _add_awkward(
+    texts: list[str],
+    media: list[str],
+    photo_files: list[str],
+    tally: ExportTally,
+    people: list[tuple[str, str]],
+) -> None:
+    """Add one of everything that real exports hold and that is easy to lose."""
+    rng = random.Random(1)
+    ada, ben = people[0], people[1]
+    cake = "PART_1700001000000_cake#1.jpg"
+    plain = {"ct": "text/plain; charset=utf-8", "chset": "106"}
+    subject = "Café mañana 🎂".encode().decode("latin-1")
+    card = {"ct": "text/x-vCard", "cl": "Ada.vcf", "text": "BEGIN:VCARD\nFN:Ada\nEND:VCARD\n"}
+    html = {"ct": "text/html", "text": "<p>Tickets &amp; map<br>are here</p>"}
+    ok = [plain | {"text": "ok"}]
+
+    texts += [
+        _sms(1700000000, 900, ("", "72645"), False, "Your code is 481516"),
+        _sms(1700000100, 901, ("", "AD-AXISBK-S"), False, "Your parcel is at the shop"),
+        _sms(1700000300, 902, ("", "Köln Bus 24"), False, "Line 7 is late"),
+        _sms(1700000400, 903, ("", "shop24@example.com"), False, "Your order has left"),
+        _sms(1700000500, 1004, ("", "+12025550197 +12025550198"), True, "Dinner on Sunday?"),
+        _sms(1700000600, 1, ada, True, "I never sent this", type="3"),
+    ]
+    tally.groups.add(1004)
+    tally.left_out[LeftOut.DRAFT] += 1
+
+    business = [("", "stays24@rbm.goog")]
+    media += [
+        _mms(rng, 1700000700, 904, business, False, text="Your room is ready", rcs=True),
+        _mms(rng, 1700000800, 1, [ada], False, parts=[plain | {"text": "At eight"}], sub=subject),
+        _mms(rng, 1700000900, 1, [ada], False, parts=[html]),
+        _mms(rng, 1700001000, 1, [ada], False, photo=cake),
+        _mms(rng, 1700001100, 1, [ada], False, parts=[card]),
+        _mms(rng, 1700001200, 1, [ada], True, text="Too big to send", msg_box="5"),
+        _mms(rng, 1700001300, 1, [ada], False, parts=[], m_type="130"),
+        _mms(rng, 1700001400, 2, [ben], False, parts=ok, rcs=True, _id="41"),
+        _mms(rng, 1700001400, 2, [ben], False, parts=ok, rcs=True, _id="42"),
+        _mms(rng, 1700001500, 1003, [ada, ben], False, text="The same people again", rcs=True),
+    ]
+    photo_files.append(cake)
+    tally.photos += 1
+    tally.files += 1
+    tally.groups.add(1003)
+    tally.left_out[LeftOut.EMPTY] += 1
+    tally.texts += 12
 
 
 def make_iphone_backup(
@@ -246,7 +300,9 @@ def _text(rng: random.Random, i: int) -> str:
     return f"{rng.choice(_TEXTS)} #{i}"
 
 
-def _sms(when: int, thread: int, person: tuple[str, str], sent: bool, body: str) -> str:
+def _sms(
+    when: int, thread: int, person: tuple[str, str], sent: bool, body: str, **columns: str
+) -> str:
     name, number = person
     record = {
         "_id": str(when),
@@ -259,6 +315,7 @@ def _sms(when: int, thread: int, person: tuple[str, str], sent: bool, body: str)
         "body": body,
         "sub_id": "1",
         "creator": "com.google.android.apps.messaging",
+        **columns,
     }
     if name:
         record["__display_name"] = name
@@ -274,6 +331,9 @@ def _mms(
     *,
     text: str | None = None,
     photo: str | None = None,
+    parts: list[dict[str, str]] | None = None,
+    rcs: bool = False,
+    **columns: str,
 ) -> str:
     others = list(people)
     if sent:
@@ -282,9 +342,15 @@ def _mms(
         name, number = others.pop(rng.randrange(len(others)))
         sender = {"address": number, "type": "137", "charset": "106", "__display_name": name}
         others.append(("", OWNER))
-    parts: list[dict[str, str]] = [
-        {"seq": "-1", "ct": "application/smil", "cl": "smil.xml", "text": "<smil/>"}
-    ]
+    recipients = [{"address": number, "type": "151", "charset": "106"} for _, number in others]
+    if rcs:
+        columns = {
+            "creator": "com.google.android.apps.messaging",
+            "tr_id": f"proto:{when:x}",
+        } | columns
+        recipients.insert(0, {"address": sender["address"], "type": "130", "charset": "106"})
+    if parts is None:
+        parts = [{"seq": "-1", "ct": "application/smil", "cl": "smil.xml", "text": "<smil/>"}]
     if text is not None:
         parts.append({"seq": "0", "ct": "text/plain", "chset": "106", "text": text})
     if photo is not None:
@@ -301,10 +367,9 @@ def _mms(
         "m_type": "128" if sent else "132",
         "ct_t": "application/vnd.wap.multipart.related",
         "__sender_address": sender,
-        "__recipient_addresses": [
-            {"address": number, "type": "151", "charset": "106"} for _, number in others
-        ],
+        "__recipient_addresses": recipients,
         "__parts": parts,
+        **columns,
     }
     return json.dumps(record, ensure_ascii=False)
 

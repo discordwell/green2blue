@@ -284,7 +284,7 @@ def _redact_media_part(
     seq: int,
 ) -> tuple[str, str, bytes]:
     if preserve_media:
-        resolved = _resolve_attachment_path(export, part)
+        resolved = export.media_path(part.data_path)
         if resolved is not None:
             filename = part.filename or resolved.name
             return part.content_type, filename, resolved.read_bytes()
@@ -316,23 +316,6 @@ def _generic_media_for_content_type(
         f"redacted_{ordinal}_{seq}.jpg",
         assets.joinpath("fixture_caption.jpg").read_bytes(),
     )
-
-
-def _resolve_attachment_path(export: ExtractedExport, part: MMSPart) -> Path | None:
-    if export.data_dir is None or not part.data_path:
-        return None
-    raw = Path(part.data_path)
-    candidates = [
-        export.temp_dir / raw,
-        export.data_dir / raw.name,
-    ]
-    if raw.parts and raw.parts[0] == "data":
-        candidates.append(export.temp_dir / raw)
-        candidates.append(export.data_dir / Path(*raw.parts[1:]))
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-    return None
 
 
 def _first_address_of_type(addresses: tuple[MMSAddress, ...], kind: int) -> MMSAddress | None:

@@ -8,6 +8,7 @@ folder it leaves behind is accepted as well.
 from __future__ import annotations
 
 import io
+import re
 import shutil
 import tempfile
 import zipfile
@@ -15,6 +16,7 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import IO
+from urllib.parse import unquote
 
 from green2blue.exceptions import InvalidZipError, MissingNDJSONError
 from green2blue.user_paths import normalize_user_path
@@ -52,13 +54,32 @@ class ExtractedExport:
         return bool(self._by_name)
 
     def find_media(self, data_path: str | None, display_name: str | None = None) -> str | None:
-        """The member that holds an attachment, by its Android path or else its name."""
+        """The member that holds an attachment, by its Android path or else its name.
+
+        The export app reads the Android path as a web address. It cuts the name at the
+        first ``?`` or ``#`` and decodes ``%20``, so the member can be named differently.
+        """
         if data_path:
-            if member := self._by_name.get(PurePosixPath(data_path).name):
+            name = PurePosixPath(data_path).name
+            if member := self._by_name.get(name):
                 return member
             if data_path in self._sizes:
                 return data_path
+            as_address = unquote(re.split(r"[?#]", data_path, maxsplit=1)[0].rsplit("/", 1)[-1])
+            if (member := f"{_MEDIA_FOLDER}{as_address}") in self._sizes:
+                return member
+            # A percent sign that stands for itself leaves an odd character in the ZIP.
+            start = re.match(r"PART_\d+[^?#%]*(?=%)", name)
+            if start:
+                alike = [n for n in self._by_name if n.startswith(start[0])]
+                if len(alike) == 1:
+                    return self._by_name[alike[0]]
         return self._by_name.get(display_name) if display_name else None
+
+    def media_path(self, data_path: str | None, display_name: str | None = None) -> Path | None:
+        """An attachment as a file on the disk."""
+        member = self.find_media(data_path, display_name)
+        return self._extracted(member) if member else None
 
     def media_size(self, member: str) -> int:
         return self._sizes[member]
