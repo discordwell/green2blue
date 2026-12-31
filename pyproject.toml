@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 keywords = ["sms", "mms", "android", "iphone", "backup", "migration"]
 dependencies = [
-    "cryptography>=41.0",
+    "cryptography>=44.0",
 ]
 authors = [
     { name = "green2blue contributors" },

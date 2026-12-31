@@ -97,12 +97,13 @@ def run_pipeline(
     sacrifice_chats: list[int] | None = None,
     disable_icloud_sync: bool = False,
     leave_out_chats: frozenset[str] = frozenset(),
+    export_passphrase: str | None = None,
     progress_callback: PipelineProgressCallback | None = None,
 ) -> PipelineResult:
     """Put the messages of an export into an iPhone backup.
 
     Args:
-        export_path: The export ZIP, or the folder it was unpacked to.
+        export_path: The export ZIP, plain or encrypted, or the folder it was unpacked to.
         backup_path_or_udid: Explicit backup path or UDID (auto-detect if None).
         backup_root: Override default backup directory.
         country: Default country for phone normalization.
@@ -116,6 +117,7 @@ def run_pipeline(
         sacrifice_chats: Chat ROWIDs to sacrifice (required for OVERWRITE mode).
         disable_icloud_sync: Flip CloudKitSyncingEnabled=False in madrid.plist.
         leave_out_chats: Chat identifiers of conversations that stay behind.
+        export_passphrase: Opens an export that the Android app encrypted.
         progress_callback: Told of each step. An exception from it stops the
             run, and the backup is put back as it was.
     """
@@ -135,7 +137,10 @@ def run_pipeline(
                 PipelineProgressEvent(phase, message, backup_path=backup.path, **details)
             )
 
-    with WorkingCopy(backup, password) as work, open_export_zip(export_path) as export:
+    with (
+        WorkingCopy(backup, password) as work,
+        open_export_zip(export_path, export_passphrase) as export,
+    ):
         tell("backup_found", "Opened the iPhone backup.")
 
         messages = list(
