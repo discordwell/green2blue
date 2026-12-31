@@ -106,11 +106,7 @@ def preview(path: Path, country: str | None = None) -> Preview:
         chat.messages += 1
         chat.pictures += len(msg.attachments)
         chat.last = max(chat.last, _unix(msg.date))
-        for att in msg.attachments:
-            account.count_file(att.mime_type)
-    account.messages = len(result.messages)
-    account.chats = len(result.chats)
-    account.groups = sum(1 for chat in result.chats if chat.style == 43)
+    account.count_conversion(result)
     dates = [_unix(m.date) for m in result.messages]
     size = path.stat().st_size if path.is_file() else 0
     return Preview(

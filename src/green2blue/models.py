@@ -181,6 +181,18 @@ class iOSAttachment:
 
 
 @dataclass(frozen=True)
+class Tapback:
+    """What makes a message row a reaction to another one."""
+
+    kind: int  # associated_message_type: 2000 heart ... 2006 any emoji
+    target_guid: str
+    part: int  # attachments count first, the text comes after them
+    length: int  # of that part, in UTF-16 units
+    summary: str  # what that part says
+    emoji: str | None = None
+
+
+@dataclass(frozen=True)
 class iOSMessage:
     """A message row in sms.db (message table)."""
 
@@ -203,6 +215,7 @@ class iOSMessage:
     attachments: tuple[iOSAttachment, ...] = ()
     chat_identifier: str = ""  # Set during conversion for grouping
     group_members: tuple[str, ...] = ()  # All E.164 numbers for group chats
+    tapback: Tapback | None = None  # Set when this is a reaction
     ck_sync_state: int = 0  # CloudKit sync state
     ck_record_id: str = ""  # CloudKit record ID (empty string when unsynced)
     ck_record_change_tag: str = ""  # CloudKit change tag (empty string when unsynced)

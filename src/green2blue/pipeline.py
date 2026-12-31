@@ -19,6 +19,7 @@ from pathlib import Path
 
 from green2blue.accounting import Account, LeftOut
 from green2blue.converter.message_converter import convert_messages, media_finder
+from green2blue.converter.reactions import DEFAULT_REACTIONS, Reactions
 from green2blue.exceptions import (
     EncryptedBackupError,
     NotEnoughSpaceError,
@@ -98,6 +99,7 @@ def run_pipeline(
     disable_icloud_sync: bool = False,
     leave_out_chats: frozenset[str] = frozenset(),
     export_passphrase: str | None = None,
+    reactions: Reactions = DEFAULT_REACTIONS,
     progress_callback: PipelineProgressCallback | None = None,
 ) -> PipelineResult:
     """Put the messages of an export into an iPhone backup.
@@ -118,6 +120,9 @@ def run_pipeline(
         disable_icloud_sync: Flip CloudKitSyncingEnabled=False in madrid.plist.
         leave_out_chats: Chat identifiers of conversations that stay behind.
         export_passphrase: Opens an export that the Android app encrypted.
+        reactions: ``"tapback"`` puts reactions on the messages they belong to, in
+            INSERT mode; ``"text"`` keeps them as lines of text. See
+            ``DEFAULT_REACTIONS`` for the choice between them.
         progress_callback: Told of each step. An exception from it stops the
             run, and the backup is put back as it was.
     """
@@ -163,6 +168,7 @@ def run_pipeline(
             service=service,
             find_media=media_finder(export) if include_attachments else None,
             account=result.account,
+            reactions=reactions if injection_mode == InjectionMode.INSERT else "text",
         )
         del messages
         if leave_out_chats:
@@ -186,7 +192,7 @@ def run_pipeline(
         if dry_run:
             result.injection_stats = InjectionStats()
             result.injection_stats.messages_inserted = len(conversion.messages)
-            _count_conversion(result.account, conversion)
+            result.account.count_conversion(conversion)
             return result
 
         _require_space(backup, work, bytes_total)
@@ -229,7 +235,7 @@ def run_pipeline(
             if injection_mode == InjectionMode.INSERT and not result.account.balanced:
                 raise VerificationError(
                     f"{result.account.lines} messages were read, but only "
-                    f"{result.account.messages} are in the backup."
+                    f"{result.account.messages + result.account.reactions} are in the backup."
                 )
             point.finish(result.account.as_dict())
         except BaseException:
@@ -350,15 +356,6 @@ def _guids_in(sms_db: Path) -> set[str]:
         return {row[0] for row in conn.execute("SELECT guid FROM attachment")}
 
 
-def _count_conversion(account: Account, conversion: ConversionResult) -> None:
-    account.messages = len(conversion.messages)
-    account.chats = len(conversion.chats)
-    account.groups = sum(1 for chat in conversion.chats if chat.style == 43)
-    for msg in conversion.messages:
-        for att in msg.attachments:
-            account.count_file(att.mime_type)
-
-
 def _count_finished(backup: BackupInfo, password: str | None, result: PipelineResult) -> None:
     """Open the finished backup once more and count what this run put into it."""
     stats, account = result.stats, result.account
@@ -374,9 +371,15 @@ def _count_finished(backup: BackupInfo, password: str | None, result: PipelineRe
         conn.executemany(
             "INSERT INTO ours VALUES ('a', ?)", ((i,) for i in stats.attachment_rowids)
         )
-        account.messages = conn.execute(
+        arrived = (
             "SELECT COUNT(DISTINCT m.ROWID) FROM ours JOIN message m ON m.ROWID = ours.id"
-            " JOIN chat_message_join j ON j.message_id = m.ROWID WHERE kind = 'm'"
+            " JOIN chat_message_join j ON j.message_id = m.ROWID WHERE kind = 'm' AND "
+        )
+        account.messages = conn.execute(arrived + "m.associated_message_type = 0").fetchone()[0]
+        account.reactions = conn.execute(
+            arrived + "m.associated_message_type != 0 AND EXISTS (SELECT 1 FROM message t"
+            " WHERE t.guid = "
+            "substr(m.associated_message_guid, instr(m.associated_message_guid, '/') + 1))"
         ).fetchone()[0]
         account.chats, account.groups = conn.execute(
             "SELECT COUNT(*), COALESCE(SUM(style = 43), 0) FROM chat WHERE ROWID IN"

@@ -6,6 +6,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from enum import Enum
 
+from green2blue.models import ConversionResult
+
 _EXAMPLES = 5
 
 
@@ -18,18 +20,21 @@ class LeftOut(Enum):
     DRAFT = "Draft that was never sent"
     UNREADABLE = "Damaged line in the export"
     CHOSEN = "Left out by you"
+    REACTION_GONE = "Reaction that was changed or taken back"
 
 
 @dataclass
 class Account:
     """What became of an export.
 
-    ``messages``, ``photos``, ``videos`` and ``files`` are counted in the
-    finished backup, not while writing it.
+    ``messages``, ``reactions``, ``photos``, ``videos`` and ``files`` are counted
+    in the finished backup, not while writing it. A reaction that arrives as a line
+    of text is one of the messages.
     """
 
     lines: int = 0
     messages: int = 0
+    reactions: int = 0
     photos: int = 0
     videos: int = 0
     files: int = 0
@@ -45,6 +50,16 @@ class Account:
         if example and len(examples) < _EXAMPLES:
             examples.append(example)
 
+    def count_conversion(self, conversion: ConversionResult) -> None:
+        """Count what will arrive, before anything is written."""
+        self.reactions = sum(1 for msg in conversion.messages if msg.tapback)
+        self.messages = len(conversion.messages) - self.reactions
+        self.chats = len(conversion.chats)
+        self.groups = sum(1 for chat in conversion.chats if chat.style == 43)
+        for msg in conversion.messages:
+            for att in msg.attachments:
+                self.count_file(att.mime_type)
+
     def count_file(self, mime_type: str | None) -> None:
         kind = (mime_type or "").split("/", 1)[0]
         if kind == "image":
@@ -57,13 +72,14 @@ class Account:
     @property
     def balanced(self) -> bool:
         """Every line is either in the backup or has a reason."""
-        return self.lines == self.messages + sum(self.left_out.values())
+        return self.lines == self.messages + self.reactions + sum(self.left_out.values())
 
     def as_dict(self) -> dict[str, object]:
         """A form for JSON, with the reasons in words."""
         return {
             "lines": self.lines,
             "messages": self.messages,
+            "reactions": self.reactions,
             "photos": self.photos,
             "videos": self.videos,
             "files": self.files,
@@ -83,6 +99,8 @@ class Account:
             f"Conversations:   {self.chats:,} (groups: {self.groups:,})",
             f"Pictures:        {self.photos:,}",
         ]
+        if self.reactions:
+            out.append(f"Reactions:       {self.reactions:,}, on the messages they belong to")
         if self.videos:
             out.append(f"Videos:          {self.videos:,}")
         if self.files:

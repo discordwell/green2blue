@@ -18,12 +18,16 @@ green2blue converts Android SMS/MMS exports into iOS Messages database format an
 
 ### `parser/`
 - **zip_reader.py** — Read an export where it lies, as a ZIP or as the folder Safari unpacked it to. Pictures are streamed out of the ZIP; only the tools that edit an export extract files.
-- **ndjson_parser.py** — Stream-parse NDJSON line by line. Classifies records as SMS (has `body`+`address`) or MMS (has `__parts`+`__sender_address`/`__recipient_addresses` or legacy `__addresses`). Detects RCS messages heuristically. Yields frozen dataclasses.
+- **ndjson_parser.py** — Stream-parse NDJSON line by line. Classifies records as MMS (has `m_type`, `msg_box`, `__parts` or addresses) or SMS (has `body` or `address`). Detects RCS messages heuristically. Yields frozen dataclasses.
+
+- **ssef.py** — Decrypt an export of the app (`.ssef`) at any place, one chunk at a time, so that it is read like a plain ZIP.
 
 ### `converter/`
 - **phone.py** — E.164 phone normalization without external dependencies. Country calling code table for 40+ countries. Handles parentheses, dashes, spaces, dots, short codes.
 - **timestamp.py** — Android epoch milliseconds ↔ iOS CoreData nanoseconds (since 2001-01-01). Formula: `ios_ns = (unix_ms / 1000 - 978307200) * 1_000_000_000`.
-- **participants.py** — Find the owner's own number and the members of each group from the whole export, so that a group stays one conversation.
+- **participants.py** — Name the conversation of each message. Finds the owner's own number and the members of each group from the whole export. An Android thread is one conversation, so a group is known by its members and its `thread_id`.
+- **body_text.py** — The text of an MMS: subject, plain text and HTML.
+- **reactions.py** — Texts such as Liked “…” become reactions on the message they quote, when that is certain. `DEFAULT_REACTIONS` is the switch.
 - **message_converter.py** — Android models → iOS models. Groups messages into conversations by normalized phone. Generates UUIDs. Maps Android type codes to iOS booleans. MIME→UTI mapping for attachments. **Direction:** only Android `INBOX` (SMS `type`/MMS `msg_box` == 1) is incoming; `SENT`/`DRAFT`/`OUTBOX`/`FAILED`/`QUEUED` are all owner-authored (`is_from_me=True`). The outgoing-bucket sets (`SMS_OUTGOING_TYPES`, `MMS_OUTGOING_BOXES`) live in `models.py` and are shared with the archive importer so both injection paths agree on direction.
 
 ### `ios/`

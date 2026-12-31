@@ -21,6 +21,7 @@ from green2blue.accounting import Account, LeftOut
 from green2blue.converter.body_text import is_text, read_text
 from green2blue.converter.participants import Conversation, place_messages
 from green2blue.converter.phone import is_alphanumeric_sender, normalize_address
+from green2blue.converter.reactions import DEFAULT_REACTIONS, Reactions, attach_reactions
 from green2blue.converter.timestamp import unix_ms_to_ios_ns, unix_s_to_ios_ns
 from green2blue.exceptions import PhoneNormalizationError
 from green2blue.models import (
@@ -174,6 +175,7 @@ def convert_messages(
     service: str = "SMS",
     find_media: FindMedia | None = None,
     account: Account | None = None,
+    reactions: Reactions = DEFAULT_REACTIONS,
 ) -> ConversionResult:
     """Convert a list of Android messages to iOS format.
 
@@ -186,6 +188,8 @@ def convert_messages(
         find_media: Finds the file of a part in the export. None takes every file
             that a message names for present, with an open size.
         account: Is told of every message that is left out, and why.
+        reactions: ``"tapback"`` puts reactions on the messages they belong to,
+            ``"text"`` keeps them as lines of text. See ``DEFAULT_REACTIONS``.
 
     Returns:
         ConversionResult with iOS messages, handles, and chats.
@@ -245,6 +249,12 @@ def convert_messages(
                 )
 
         conversations[ios_msg.chat_identifier].append(ios_msg)
+
+    if reactions == "tapback":
+        result.messages, gone = attach_reactions(result.messages)
+        result.skipped_count += len(gone)
+        for msg in gone:
+            account.leave_out(LeftOut.REACTION_GONE, _describe(msg))
 
     # Build chats from conversations
     for conv_key, conv_messages in conversations.items():

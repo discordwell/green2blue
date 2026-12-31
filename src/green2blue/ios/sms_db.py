@@ -18,7 +18,7 @@ import logging
 import plistlib
 import sqlite3
 import uuid
-from collections import Counter, deque
+from collections import defaultdict, deque
 from dataclasses import replace as dc_replace
 from pathlib import Path
 
@@ -27,13 +27,14 @@ from green2blue.ios.attributed_body import (
     build_attributed_body,
     build_attributed_body_with_metadata,
 )
-from green2blue.ios.message_summary import build_message_summary_info
+from green2blue.ios.message_summary import build_message_summary_info, build_tapback_summary_info
 from green2blue.ios.trigger_utils import (
     drop_triggers,
     restore_triggers,
 )
 from green2blue.models import (
     ConversionResult,
+    Tapback,
     compose_message_text,
     compute_chat_guid,
     compute_ck_chat_id,
@@ -68,6 +69,7 @@ _OVERWRITE_RESET_COLUMNS: tuple[tuple[str, object], ...] = (
     # Tapback / reaction association.
     ("associated_message_type", 0),
     ("associated_message_guid", None),
+    ("associated_message_emoji", None),
     ("associated_message_range_location", 0),
     ("associated_message_range_length", 0),
     # System / action events ("X joined", group renames, ...).
@@ -198,9 +200,11 @@ class SMSDatabase:
             cursor = self.conn.cursor()
 
             # Load existing message hashes for dedup
-            existing_hashes: Counter[str] = Counter()
+            existing: dict[str, list[str]] = {}
             if skip_duplicates:
-                existing_hashes = self._load_existing_message_hashes()
+                existing = self._load_existing_messages()
+            # A reaction belongs to the message that is really there.
+            already_there: dict[str, str] = {}
 
             # Create/dedup handles, chats, and join links
             handle_rowids, chat_rowids = self._resolve_handles_and_chats(
@@ -219,9 +223,9 @@ class SMSDatabase:
             for msg in result.messages:
                 # Duplicate check
                 if skip_duplicates:
-                    msg_hash = message_content_hash(msg)
-                    if existing_hashes[msg_hash] > 0:
-                        existing_hashes[msg_hash] -= 1
+                    same = existing.get(message_content_hash(msg))
+                    if same:
+                        already_there[msg.guid] = same.pop()
                         stats.messages_skipped += 1
                         continue
 
@@ -252,6 +256,8 @@ class SMSDatabase:
                 )
                 stats.messages_inserted += 1
                 stats.message_rowids.append(msg_rowid)
+                if msg.tapback:
+                    self._make_tapback(cursor, msg_rowid, msg.tapback, already_there)
 
                 chat_rowid = chat_rowids.get(chat_guid)
                 if chat_rowid:
@@ -476,16 +482,17 @@ class SMSDatabase:
         cursor.execute("SELECT ROWID, guid FROM chat")
         return {row["guid"]: row["ROWID"] for row in cursor.fetchall()}
 
-    def _load_existing_message_hashes(self) -> Counter[str]:
-        """Count the content hashes of existing messages for dedup.
+    def _load_existing_messages(self) -> dict[str, list[str]]:
+        """GUIDs of the existing messages by their content hash, for dedup.
 
         Several photos of one second share a hash, so the number of rows counts.
         """
         cursor = self.conn.cursor()
-        hashes: Counter[str] = Counter()
+        existing: dict[str, list[str]] = defaultdict(list)
         cursor.execute("""
             SELECT DISTINCT
                 m.ROWID,
+                m.guid,
                 m.is_from_me,
                 m.service,
                 m.text,
@@ -516,8 +523,8 @@ class SMSDatabase:
                 f"{row['chat_identifier']}|{row['group_members']}|"
                 f"{int(row['is_from_me'] or 0)}|{row['date']}|{row['text'] or ''}"
             )
-            hashes[hashlib.sha256(content.encode()).hexdigest()] += 1
-        return hashes
+            existing[hashlib.sha256(content.encode()).hexdigest()].append(row["guid"])
+        return existing
 
     def _insert_handle(self, cursor: sqlite3.Cursor, handle: iOSHandle) -> int:
         """Insert a handle and return its ROWID."""
@@ -771,6 +778,32 @@ class SMSDatabase:
             ),
         )
         return cursor.lastrowid
+
+    def _make_tapback(
+        self,
+        cursor: sqlite3.Cursor,
+        rowid: int,
+        tapback: Tapback,
+        already_there: dict[str, str],
+    ) -> None:
+        """Turn an inserted message into a reaction to another one."""
+        if tapback.emoji and "associated_message_emoji" not in self._msg_schema:
+            return  # before iOS 18 there were only six signs: it stays a line of text
+        target = already_there.get(tapback.target_guid, tapback.target_guid)
+        values: dict[str, object] = {
+            "associated_message_type": tapback.kind,
+            "associated_message_guid": f"p:{tapback.part}/{target}",
+            "associated_message_range_location": tapback.part,
+            "associated_message_range_length": tapback.length,
+        }
+        if tapback.emoji:
+            values["associated_message_emoji"] = tapback.emoji
+        if "message_summary_info" in self._msg_schema:
+            values["message_summary_info"] = build_tapback_summary_info(tapback.summary)
+        cursor.execute(
+            f"UPDATE message SET {', '.join(f'{col} = ?' for col in values)} WHERE ROWID = ?",
+            (*values.values(), rowid),
+        )
 
     def _insert_attachment(
         self,
