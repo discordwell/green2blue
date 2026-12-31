@@ -1,7 +1,8 @@
 # Support Matrix
 
-This file tracks what green2blue currently supports end to end on the proven
-iOS restore path.
+This file tracks what green2blue supports. The restore was last seen to work on a real
+iPhone in March 2026 with iOS 26.3.1. iOS 27 has not been tried, see
+[PHONE_TEST.md](PHONE_TEST.md).
 
 ## Fully supported
 

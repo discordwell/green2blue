@@ -41,6 +41,7 @@
 - **Reactions** become tapbacks only with `--reactions tapback`, because nobody has seen one in an SMS chat on a phone. `docs/PHONE_TEST.md` settles it.
 - **Downloads:** one universal2 `.dmg`, one Windows installer. The old "Intel" Mac file was an arm64 program. `release.yml` can be started by hand and then publishes nothing. It has never run on GitHub.
 - **Speed:** 200,000 messages with 10,000 photos 29 s and 423 MB; with 8 GB of pictures 55 s. Before, the time grew with the square of the number of photos.
+- **Windows:** the suite also runs with a Windows Python under Wine. It found a bug that Linux and Mac cannot show: a file that somebody has open cannot be replaced there. Use `undo.swap_in` for every swap.
 - **Not proven:** restoring a changed backup on iOS 27.
 
 ## 2026-06-19T00:00Z - Fix silent data loss for "00" international-prefix numbers (+9 tests)

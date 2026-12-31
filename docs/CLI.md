@@ -15,7 +15,8 @@ The downloaded program is the command line too when it gets arguments. On a Mac 
 ## Quickstart
 
 ```bash
-green2blue                             # asks for everything it needs
+green2blue                             # opens the window
+green2blue wizard                      # asks for everything in the terminal
 green2blue inject export.zip --dry-run  # shows what would happen
 green2blue inject export.zip           # writes the messages into the newest backup
 green2blue undo                        # puts the backup back as it was
@@ -29,7 +30,11 @@ Messages in iCloud can remove the new messages when the iPhone signs in. `inject
 
 ### `green2blue` (no arguments)
 
-Launches the interactive wizard when run from a terminal. Prints help when piped.
+Opens the window. Over SSH or without a screen it launches the wizard in the terminal, and it prints help when piped.
+
+### `green2blue --demo [mac|windows]`
+
+Opens the window with an invented iPhone backup (password `demo`) and an invented export. Nothing real is read or changed.
 
 ### `green2blue <export.zip>`
 
@@ -38,7 +43,7 @@ If run non-interactively, treats it like `green2blue inject <export.zip>`.
 
 ### `green2blue wizard`
 
-Explicitly launches the interactive wizard — same as running with no arguments.
+Launches the wizard in the terminal, which asks for everything it needs.
 
 ### `green2blue quickstart`
 
