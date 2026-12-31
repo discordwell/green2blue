@@ -286,7 +286,7 @@ def message_content_hash(
     in an export, a row number in sms.db.
     """
     content = f"{chat}|{service}|{handle_id}|{int(is_from_me)}|{date}|{text or ''}"
-    return hashlib.sha256(content.encode("utf-8", "surrogatepass")).digest()[:16]
+    return hashlib.sha256(content.encode()).digest()[:16]
 
 
 def compose_message_text(text: str | None, attachment_count: int) -> str | None:

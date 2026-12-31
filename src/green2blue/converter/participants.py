@@ -89,21 +89,19 @@ def place_messages(
                 others = frozenset(anybody[thread])
             if len(group[thread]) > 1 and (isinstance(msg, AndroidMMS) or len(others) > 1):
                 others = frozenset(group[thread])
-        conversation = _conversation(named, others, own, thread)
+        conversation = _conversation(named, others, thread)
         placed.append(known.setdefault(conversation, conversation))
     return placed
 
 
-def _conversation(
-    parties: _Parties, others: frozenset[str], own: frozenset[str], thread_id: int | None
-) -> Conversation:
+def _conversation(parties: _Parties, others: frozenset[str], thread_id: int | None) -> Conversation:
     members = tuple(sorted(others)) if len(others) > 1 else ()
     if parties.is_sent:
         handle = next((r for r in parties.recipients if r in others), min(others, default=None))
-    else:
+    elif members or parties.sender in others:
         handle = parties.sender
-        if handle is None and len(others) == 1:
-            (handle,) = others
+    else:
+        handle = min(others, default=None)
     if members:
         handle = handle or UNKNOWN_SENDER
         return Conversation(compute_group_chat_identifier(members, thread_id), handle, members)
@@ -226,9 +224,9 @@ def _find_own_numbers(
             if len(rest) == 1:
                 alone |= rest
 
-    if own := signed | (alone - wrote - written_to):
+    if own := signed | (alone - wrote - written_to - texted):
         return frozenset(own)
-    # The owner may have sent something to their own number.
+    # The owner may have written to their own number.
     if len(own := alone - wrote) == 1:
         return frozenset(own)
     in_every_message = frozenset.intersection(*received) - wrote if received else frozenset()

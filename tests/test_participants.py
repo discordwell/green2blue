@@ -116,9 +116,20 @@ def test_a_message_without_a_sender_goes_to_its_thread_and_not_to_the_owner(tmp_
         _sms(BOB, "hello"),
         _mms(1700000060, "insert-address-token", [ME], text="who wrote this?", thread=1),
         _sms("", "and this?"),
+        _mms(1700000120, "insert-address-token", [ME], sent=True, text="my own", thread=2),
+        _mms(1700000180, ME, [BOB], text="from my tablet", thread=1),
+        _mms(1700000240, ME, [CAT], sent=True, text="hi", thread=3),
     )
 
-    assert {m.chat_identifier for m in result.messages} == {BOB}
+    chats = {m.text: m.chat_identifier for m in result.messages}
+    assert chats == {
+        "hello": BOB,
+        "who wrote this?": BOB,
+        "and this?": BOB,
+        "my own": ME,
+        "from my tablet": BOB,
+        "hi": CAT,
+    }
 
 
 def test_two_groups_of_the_same_people_stay_apart(tmp_path):
