@@ -277,19 +277,16 @@ def compute_ck_chat_id(
     return str(uuid5(NAMESPACE_URL, chat_guid)).upper()
 
 
-def message_content_hash(msg: iOSMessage) -> str:
-    """Compute a content hash for duplicate detection.
+def message_content_hash(
+    chat: object, service: str, handle_id: str, is_from_me: bool, date: int, text: str | None
+) -> bytes:
+    """What makes two messages the same one.
 
-    Used by both the converter (pre-injection dedup) and the database
-    injector (post-injection dedup against existing messages).
+    ``chat`` is anything that tells the conversations of one place apart: an identifier
+    in an export, a row number in sms.db.
     """
-    text = compose_message_text(msg.text, len(msg.attachments)) or ""
-    group_key = ",".join(sorted(msg.group_members))
-    content = (
-        f"{msg.service}|{msg.handle_id}|{msg.chat_identifier}|{group_key}|"
-        f"{int(msg.is_from_me)}|{msg.date}|{text}"
-    )
-    return hashlib.sha256(content.encode()).hexdigest()
+    content = f"{chat}|{service}|{handle_id}|{int(is_from_me)}|{date}|{text or ''}"
+    return hashlib.sha256(content.encode("utf-8", "surrogatepass")).digest()[:16]
 
 
 def compose_message_text(text: str | None, attachment_count: int) -> str | None:

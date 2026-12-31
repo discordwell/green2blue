@@ -28,7 +28,9 @@ iOS restore path.
 
 - Message edits
 - Stickers
-- Reply threading fidelity beyond plain text preservation
+- Links from a reply to the message it answers: the export does not hold them, so a reply arrives as an ordinary message
+- Whether and when the other side read a message, and when the owner read one: the export holds only read or unread for received messages, and that arrives
+- Names of groups: the export does not hold them
 - Rich app-embedded cards or proprietary message extensions
 
 These items should produce warnings instead of silently pretending to be fully preserved.

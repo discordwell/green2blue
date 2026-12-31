@@ -206,6 +206,7 @@ def _add_awkward(
         _sms(1700000400, 903, ("", "shop24@example.com"), False, "Your order has left"),
         _sms(1700000500, 1004, ("", "+12025550197 +12025550198"), True, "Dinner on Sunday?"),
         _sms(1700000600, 1, ada, True, "I never sent this", type="3"),
+        _sms(1798675100, 906, ("", "+12025550195"), False, "Not read yet", read="0"),
     ]
     tally.groups.add(1004)
     tally.left_out[LeftOut.DRAFT] += 1
@@ -250,7 +251,7 @@ def _add_awkward(
     tally.files += 1
     tally.groups.add(1003)
     tally.left_out[LeftOut.EMPTY] += 1
-    tally.texts += 13 + len(talk)
+    tally.texts += 14 + len(talk)
 
 
 def make_iphone_backup(
@@ -441,6 +442,15 @@ def _write_messages(path: Path, count: int) -> None:
         " VALUES (1, 'any;-;+12025550101', 45, '+12025550101', 'SMS', 'E:')"
     )
     conn.execute("INSERT INTO chat_handle_join VALUES (1, 1)")
+    # A group that the export has too: the same people, one week later.
+    conn.execute(
+        "INSERT INTO handle (ROWID, id, country, service) VALUES (2, '+12025550102', 'us', 'SMS')"
+    )
+    conn.execute(
+        "INSERT INTO chat (ROWID, guid, style, chat_identifier, service_name, account_login)"
+        " VALUES (2, 'any;+;chat20251231', 43, 'chat20251231', 'SMS', 'E:')"
+    )
+    conn.executemany("INSERT INTO chat_handle_join VALUES (2, ?)", [(1,), (2,)])
     start = (1797000000 - _APPLE_EPOCH) * 1_000_000_000
     for i in range(count):
         date = start + i * 3_600_000_000_000
@@ -449,7 +459,8 @@ def _write_messages(path: Path, count: int) -> None:
             " VALUES (?, ?, ?, 1, 'SMS', ?, ?, 1)",
             (i + 1, f"SAMPLE-{i:08d}", f"Already on the iPhone {i}", date, i % 2),
         )
-        conn.execute("INSERT INTO chat_message_join VALUES (1, ?, ?)", (i + 1, date))
+        chat = 2 if i % 10 == 9 else 1
+        conn.execute("INSERT INTO chat_message_join VALUES (?, ?, ?)", (chat, i + 1, date))
     conn.commit()
     conn.close()
 

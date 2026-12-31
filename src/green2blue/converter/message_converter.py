@@ -229,7 +229,15 @@ def convert_messages(
             # Two photos of the same second differ only in the file they carry, and
             # two equal texts only in Android's own number for them.
             files = tuple(att.source_data_path or att.inline_content for att in ios_msg.attachments)
-            identity = (message_content_hash(ios_msg), files, type(msg), msg.row_id)
+            content = message_content_hash(
+                ios_msg.chat_identifier,
+                service,
+                ios_msg.handle_id,
+                ios_msg.is_from_me,
+                ios_msg.date,
+                ios_msg.text,
+            )
+            identity = (content, files, type(msg), msg.row_id)
             if identity in seen:
                 result.skipped_count += 1
                 account.leave_out(LeftOut.REPEATED, _describe(ios_msg))

@@ -13,7 +13,6 @@ Handles reading/writing the iOS Messages SQLite database:
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import plistlib
 import sqlite3
@@ -200,14 +199,14 @@ class SMSDatabase:
             cursor = self.conn.cursor()
 
             # Load existing message hashes for dedup
-            existing: dict[str, list[str]] = {}
+            existing: dict[bytes, list[str]] = {}
             if skip_duplicates:
                 existing = self._load_existing_messages()
             # A reaction belongs to the message that is really there.
             already_there: dict[str, str] = {}
 
             # Create/dedup handles, chats, and join links
-            handle_rowids, chat_rowids = self._resolve_handles_and_chats(
+            handle_rowids, chat_rowids, ck_chat_ids = self._resolve_handles_and_chats(
                 cursor,
                 result,
                 stats,
@@ -221,9 +220,21 @@ class SMSDatabase:
 
             # Insert messages
             for msg in result.messages:
-                # Duplicate check
+                chat_key = msg.chat_identifier or msg.handle_id
+                chat_guid = compute_chat_guid(chat_key, msg.group_members)
+                chat_rowid = chat_rowids.get(chat_guid)
+
                 if skip_duplicates:
-                    same = existing.get(message_content_hash(msg))
+                    same = existing.get(
+                        message_content_hash(
+                            chat_rowid,
+                            msg.service,
+                            msg.handle_id,
+                            msg.is_from_me,
+                            msg.date,
+                            compose_message_text(msg.text, len(msg.attachments)),
+                        )
+                    )
                     if same:
                         already_there[msg.guid] = same.pop()
                         stats.messages_skipped += 1
@@ -235,14 +246,8 @@ class SMSDatabase:
                     stats.messages_skipped += 1
                     continue
 
-                # Determine which chat this message belongs to
-                chat_key = msg.chat_identifier or msg.handle_id
-                chat_guid = compute_chat_guid(chat_key, msg.group_members)
-
-                ck_chat_id = compute_ck_chat_id(
-                    msg.service,
-                    chat_key,
-                    msg.group_members,
+                ck_chat_id = ck_chat_ids.get(chat_rowid) or compute_ck_chat_id(
+                    msg.service, chat_key, msg.group_members
                 )
 
                 msg_rowid = self._insert_message(
@@ -259,7 +264,6 @@ class SMSDatabase:
                 if msg.tapback:
                     self._make_tapback(cursor, msg_rowid, msg.tapback, already_there)
 
-                chat_rowid = chat_rowids.get(chat_guid)
                 if chat_rowid:
                     self._insert_chat_message_join(cursor, chat_rowid, msg_rowid, msg.date)
 
@@ -291,13 +295,14 @@ class SMSDatabase:
         cursor: sqlite3.Cursor,
         result: ConversionResult,
         stats: _BaseStats,
-    ) -> tuple[dict[tuple[str, str], int], dict[str, int]]:
+    ) -> tuple[dict[tuple[str, str], int], dict[str, int], dict[int, str]]:
         """Create/dedup handles and chats, link via join table.
 
         Shared between inject() and overwrite().
 
         Returns:
-            (handle_rowids, chat_rowids) mappings.
+            (handle_rowids, chat_rowids) mappings, and by chat row the ck_chat_id of
+            the groups that go on in one of the iPhone's own.
         """
         existing_handles = self._load_existing_handles()
         existing_chats = self._load_existing_chats()
@@ -317,6 +322,8 @@ class SMSDatabase:
                 handle_rowids[key] = rowid
                 stats.handles_inserted += 1
 
+        continued = self._find_groups_to_continue(result)
+        existing_chats |= continued
         chat_rowids: dict[str, int] = {}
         for chat in result.chats:
             if chat.guid in existing_chats:
@@ -336,12 +343,12 @@ class SMSDatabase:
                 chat_rowids[chat.guid] = rowid
                 stats.chats_inserted += 1
 
-            self._ensure_chat_auxiliary_rows(cursor, rowid, chat)
+            self._ensure_chat_auxiliary_rows(cursor, rowid, chat, is_new=chat.guid not in continued)
 
         # Link handles to chats
         for chat in result.chats:
             chat_rowid = chat_rowids.get(chat.guid)
-            if chat_rowid is None:
+            if chat_rowid is None or chat.guid in continued:
                 continue
             if chat.style == 45:
                 handle_rowid = handle_rowids.get((chat.chat_identifier, chat.service_name))
@@ -353,7 +360,8 @@ class SMSDatabase:
                     if handle_rowid:
                         self._insert_chat_handle_join(cursor, chat_rowid, handle_rowid)
 
-        return handle_rowids, chat_rowids
+        ck_chat_ids = {rowid: self._ck_chat_id_of(rowid) for rowid in continued.values()}
+        return handle_rowids, chat_rowids, ck_chat_ids
 
     def _drop_triggers(self) -> None:
         """Drop all triggers from sms.db, saving their CREATE SQL.
@@ -482,49 +490,97 @@ class SMSDatabase:
         cursor.execute("SELECT ROWID, guid FROM chat")
         return {row["guid"]: row["ROWID"] for row in cursor.fetchall()}
 
-    def _load_existing_messages(self) -> dict[str, list[str]]:
-        """GUIDs of the existing messages by their content hash, for dedup.
+    def _load_existing_messages(self) -> dict[bytes, list[str]]:
+        """GUIDs of the existing messages by their content, for dedup.
 
-        Several photos of one second share a hash, so the number of rows counts.
+        Several photos of one second have the same content, so each has its GUID here.
         """
-        cursor = self.conn.cursor()
-        existing: dict[str, list[str]] = defaultdict(list)
-        cursor.execute("""
-            SELECT DISTINCT
-                m.ROWID,
-                m.guid,
-                m.is_from_me,
-                m.service,
-                m.text,
-                m.date,
-                h.id as handle_id,
-                COALESCE(c.chat_identifier, '') as chat_identifier,
-                CASE
-                    WHEN c.style = 43 THEN COALESCE((
-                        SELECT GROUP_CONCAT(sorted_handles.id, ',')
-                        FROM (
-                            SELECT h2.id
-                            FROM chat_handle_join chj2
-                            JOIN handle h2 ON h2.ROWID = chj2.handle_id
-                            WHERE chj2.chat_id = c.ROWID
-                            ORDER BY h2.id
-                        ) AS sorted_handles
-                    ), '')
-                    ELSE ''
-                END AS group_members
+        existing: dict[bytes, list[str]] = defaultdict(list)
+        for row in self.conn.execute("""
+            SELECT m.guid, m.is_from_me, m.service, m.text, m.date, h.id AS handle_id, j.chat_id
             FROM message m
             LEFT JOIN handle h ON m.handle_id = h.ROWID
-            LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
-            LEFT JOIN chat c ON c.ROWID = cmj.chat_id
-        """)
-        for row in cursor.fetchall():
-            content = (
-                f"{row['service']}|{row['handle_id'] or ''}|"
-                f"{row['chat_identifier']}|{row['group_members']}|"
-                f"{int(row['is_from_me'] or 0)}|{row['date']}|{row['text'] or ''}"
+            LEFT JOIN chat_message_join j ON j.message_id = m.ROWID
+        """):
+            content = message_content_hash(
+                row["chat_id"],
+                row["service"],
+                row["handle_id"] or "",
+                bool(row["is_from_me"]),
+                row["date"],
+                row["text"],
             )
-            existing[hashlib.sha256(content.encode()).hexdigest()].append(row["guid"])
+            existing[content].append(row["guid"])
         return existing
+
+    def _find_groups_to_continue(self, result: ConversionResult) -> dict[str, int]:
+        """Groups of the export that the iPhone already has under another name, by GUID.
+
+        The person wrote to the same people from the iPhone before the move. A group is
+        known by its members, whatever its service: since iOS 26 one conversation mixes
+        SMS, RCS and iMessage, and to the person it is the same group in another colour.
+        A green one is preferred, because these messages are green.
+
+        When two Android groups have the same people, only the one used last goes on in
+        the iPhone's group. It is the one the person is likely to have continued. The
+        other stays a conversation of its own, as it was on the Android phone. A group
+        that an earlier run put there comes first, so that nothing arrives twice.
+        """
+        members: dict[int, set[str]] = defaultdict(set)
+        chats: dict[int, tuple[str, str]] = {}
+        for rowid, guid, service, person in self.conn.execute(
+            "SELECT c.ROWID, c.guid, c.service_name, h.id FROM chat c"
+            " JOIN chat_handle_join j ON j.chat_id = c.ROWID"
+            " JOIN handle h ON h.ROWID = j.handle_id WHERE c.style = 43"
+        ):
+            members[rowid].add(person)
+            chats[rowid] = (guid, service)
+        known = {guid for guid, _ in chats.values()}
+        wanted = {chat.guid for chat in result.chats}
+        order = {"SMS": 0, "RCS": 1, "iMessage": 2}
+        free: dict[frozenset[str], int] = {}
+        for rowid in sorted(chats, key=lambda r: (order.get(chats[r][1], 3), r)):
+            if chats[rowid][0] not in wanted:
+                free.setdefault(frozenset(members[rowid]), rowid)
+
+        dates: dict[str, set[int]] = {
+            chat.chat_identifier: set()
+            for chat in result.chats
+            if chat.style == 43 and chat.guid not in known and frozenset(chat.participants) in free
+        }
+        if not dates:
+            return {}
+        for msg in result.messages:
+            if msg.chat_identifier in dates:
+                dates[msg.chat_identifier].add(msg.date)
+
+        def claim(chat: iOSChat) -> tuple[bool, int]:
+            moved_before = self.conn.execute(
+                "SELECT m.date FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID"
+                " WHERE j.chat_id = ? AND m.guid LIKE 'green2blue:%'",
+                (free[frozenset(chat.participants)],),
+            )
+            ours = dates[chat.chat_identifier]
+            return any(date in ours for (date,) in moved_before), max(ours, default=0)
+
+        continued: dict[str, int] = {}
+        waiting = [chat for chat in result.chats if chat.chat_identifier in dates]
+        for chat in sorted(waiting, key=claim, reverse=True):
+            rowid = free.pop(frozenset(chat.participants), None)
+            if rowid is not None:
+                continued[chat.guid] = rowid
+        return continued
+
+    def _ck_chat_id_of(self, chat_rowid: int) -> str:
+        """What the messages of an existing conversation call it for iCloud."""
+        if "ck_chat_id" not in self._msg_schema:
+            return ""
+        row = self.conn.execute(
+            "SELECT m.ck_chat_id FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID"
+            " WHERE j.chat_id = ? AND m.ck_chat_id != '' ORDER BY m.ROWID DESC LIMIT 1",
+            (chat_rowid,),
+        ).fetchone()
+        return row[0] if row else ""
 
     def _insert_handle(self, cursor: sqlite3.Cursor, handle: iOSHandle) -> int:
         """Insert a handle and return its ROWID."""
@@ -603,6 +659,8 @@ class SMSDatabase:
         cursor: sqlite3.Cursor,
         chat_id: int,
         chat: iOSChat,
+        *,
+        is_new: bool = True,
     ) -> None:
         """Backfill auxiliary chat index tables used by Messages UI."""
         if "chat_service" in self._tables:
@@ -611,7 +669,7 @@ class SMSDatabase:
                 (chat.service_name, chat_id),
             )
 
-        if chat.style == 43 and "chat_lookup" in self._tables:
+        if is_new and chat.style == 43 and "chat_lookup" in self._tables:
             group_id_row = cursor.execute(
                 "SELECT group_id FROM chat WHERE ROWID = ?",
                 (chat_id,),
@@ -1089,7 +1147,7 @@ class SMSDatabase:
                 )
 
             # Create/dedup handles, chats, and join links
-            handle_rowids, chat_rowids = self._resolve_handles_and_chats(
+            handle_rowids, chat_rowids, ck_chat_ids = self._resolve_handles_and_chats(
                 cursor,
                 result,
                 stats,
@@ -1116,7 +1174,7 @@ class SMSDatabase:
                 chat_key = msg.chat_identifier or msg.handle_id
                 chat_guid = compute_chat_guid(chat_key, msg.group_members)
                 target_chat_rowid = chat_rowids.get(chat_guid)
-                ck_chat_id = compute_ck_chat_id(
+                ck_chat_id = ck_chat_ids.get(target_chat_rowid) or compute_ck_chat_id(
                     msg.service,
                     chat_key,
                     msg.group_members,

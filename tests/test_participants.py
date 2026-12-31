@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
+
+import pytest
 
 from green2blue.converter.message_converter import convert_messages
 from green2blue.ios.sms_db import SMSDatabase
@@ -199,3 +203,99 @@ def test_equal_texts_are_repeats_only_when_android_counts_them_once(tmp_path):
 
     assert sorted(m.text for m in result.messages) == ["ha", "ha", "ok", "ok"]
     assert result.skipped_count == 2
+
+
+def test_the_owner_is_known_from_received_rcs_alone(tmp_path):
+    """Google Messages names the sender of a received RCS message once more as a recipient."""
+    result = _convert(
+        tmp_path,
+        _mms(1700000000, BOB, [BOB, ME], text="one", thread=1),
+        _mms(1700000060, CAT, [CAT, ME], text="two", thread=2),
+        _mms(1700000120, BOB, [BOB, CAT, ME], text="all", thread=3),
+    )
+
+    chats = {m.text: m.group_members or m.chat_identifier for m in result.messages}
+    assert chats == {"one": BOB, "two": CAT, "all": (BOB, CAT)}
+
+
+def _add_iphone_group(path, service, name="chat4711", people=(BOB, CAT)):
+    """A group that the person started on the iPhone, with one message in it."""
+    with closing(sqlite3.connect(path)) as conn, conn:
+        chat = conn.execute(
+            "INSERT INTO chat (guid, style, chat_identifier, service_name) VALUES (?, 43, ?, ?)",
+            (f"any;+;{name}", name, service),
+        ).lastrowid
+        for person in people:
+            handle = conn.execute(
+                "INSERT INTO handle (id, service) VALUES (?, ?)", (person, service)
+            ).lastrowid
+            conn.execute("INSERT INTO chat_handle_join VALUES (?, ?)", (chat, handle))
+        message = conn.execute(
+            "INSERT INTO message (guid, text, service, date, ck_chat_id) VALUES (?, ?, ?, 1, ?)",
+            (f"iphone-{name}", "Written on the iPhone", service, f"cloud-{name}"),
+        ).lastrowid
+        conn.execute("INSERT INTO chat_message_join VALUES (?, ?, 1)", (chat, message))
+
+
+def _chats(path):
+    """The texts in each group, by the name of the chat."""
+    with closing(sqlite3.connect(path)) as conn:
+        found = {}
+        for name, text in conn.execute(
+            "SELECT c.chat_identifier, m.text FROM chat c JOIN chat_message_join j"
+            " ON j.chat_id = c.ROWID JOIN message m ON m.ROWID = j.message_id WHERE c.style = 43"
+        ):
+            found.setdefault(name, set()).add(text)
+        return found
+
+
+@pytest.mark.parametrize("service", ["SMS", "RCS", "iMessage"])
+def test_a_group_that_is_on_the_iphone_goes_on_there(tmp_path, empty_sms_db, service):
+    _add_iphone_group(empty_sms_db, service)
+    _add_iphone_group(empty_sms_db, "SMS", "chat5", (BOB, CAT, DAN))
+    android = [
+        _mms(1700000000, BOB, [ME, CAT], text="Written on the Android phone"),
+        _mms(1700000000, CAT, [ME], text="to me alone", thread=1),
+    ]
+
+    for expected in (2, 0):
+        with SMSDatabase(empty_sms_db) as db:
+            assert db.inject(_convert(tmp_path, *android)).messages_inserted == expected
+
+    assert _chats(empty_sms_db) == {
+        "chat4711": {"Written on the iPhone", "Written on the Android phone"},
+        "chat5": {"Written on the iPhone"},
+    }
+    with closing(sqlite3.connect(empty_sms_db)) as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM chat_handle_join WHERE chat_id = 1"
+        ).fetchone() == (2,)
+        assert conn.execute(
+            "SELECT ck_chat_id FROM message WHERE text LIKE '% Android phone'"
+        ).fetchone() == ("cloud-chat4711",)
+
+
+def test_of_two_groups_with_the_same_people_the_last_used_goes_on(tmp_path, empty_sms_db):
+    _add_iphone_group(empty_sms_db, "iMessage", "blue")
+    _add_iphone_group(empty_sms_db, "SMS", "green")
+    first = [
+        _mms(1700000000, BOB, [ME, CAT], text="old", thread=7),
+        _mms(1700000060, CAT, [ME, BOB], text="new", thread=8),
+    ]
+    later = [
+        _mms(1700000120, BOB, [ME, CAT], text="old again", thread=7),
+        _mms(1700000180, BOB, [ME, CAT], text="third", thread=9),
+    ]
+
+    with SMSDatabase(empty_sms_db) as db:
+        db.inject(_convert(tmp_path, *first))
+    after_first = _chats(empty_sms_db)
+    assert after_first["green"] == {"Written on the iPhone", "new"}
+    assert after_first["blue"] == {"Written on the iPhone"}
+    assert {"old"} in after_first.values()
+
+    with SMSDatabase(empty_sms_db) as db:
+        assert db.inject(_convert(tmp_path, *first, *later)).messages_inserted == 2
+    after_second = _chats(empty_sms_db)
+    assert after_second["green"] == {"Written on the iPhone", "new"}
+    assert {"old", "old again"} in after_second.values()
