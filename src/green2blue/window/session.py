@@ -80,6 +80,7 @@ class Session:
         self._passphrases: dict[str, str] = {}
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
         self.recovered: list[str] = []
         with contextlib.suppress(OSError, Green2BlueError):
             self.recovered = [p.device_name for p in undo.recover_interrupted()]
@@ -170,10 +171,17 @@ class Session:
                 progress_callback=progress,
             ).account.as_dict()
 
-        threading.Thread(target=self._run, args=(work, self.job), daemon=True).start()
+        self._thread = threading.Thread(target=self._run, args=(work, self.job), daemon=True)
+        self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
+
+    def close(self) -> None:
+        """End with the window: a copy that is still running is stopped and undone."""
+        self.stop()
+        if self._thread is not None:
+            self._thread.join()
 
     def undo(self, backup: str) -> None:
         point = undo.last_run(self._known_backup(backup).path)

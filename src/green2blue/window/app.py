@@ -37,5 +37,6 @@ def _run(places: Places) -> int:
     server.start()
     if not shell.show(server.url):
         server.wait_until_page_is_gone()
+    server.session.close()
     server.shutdown()
     return 0

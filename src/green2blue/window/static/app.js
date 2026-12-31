@@ -367,6 +367,8 @@ document.addEventListener("dragover", (event) => { event.preventDefault(); words
 document.addEventListener("dragleave", () => words.classList.remove("drop"));
 document.addEventListener("drop", (event) => { event.preventDefault(); words.classList.remove("drop"); if (chosen.screen === "bring") drop(event.dataTransfer.files[0]); });
 
+addEventListener("pagehide", () => fetch("/api/goodbye", { method: "POST", keepalive: true, headers: { "X-Token": token } }));
+
 world = await ask("state");
 show(world.job.state === "running" ? "moving" : world.backups[0]?.moved ? "moved" : world.exports.length && !world.demo ? "bring" : "app");
 setInterval(() => { if (!busy) refresh(); }, 1000);

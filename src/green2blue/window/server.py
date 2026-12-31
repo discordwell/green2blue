@@ -26,6 +26,8 @@ _TYPES = {
     "svg": "image/svg+xml",
     "woff2": "font/woff2",
 }
+_RELOAD_SECONDS = 6
+_SILENCE_SECONDS = 300
 _POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
 
 # What the page may open, by name. It never sends a command or a path.
@@ -52,6 +54,7 @@ class WindowServer(ThreadingHTTPServer):
         self.session = session
         self.token = secrets.token_urlsafe(24)
         self.last_seen = time.monotonic()
+        self.page_said_goodbye = False
 
     @property
     def url(self) -> str:
@@ -60,11 +63,18 @@ class WindowServer(ThreadingHTTPServer):
     def start(self) -> None:
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
-    def wait_until_page_is_gone(self, patience: float = 20) -> None:
-        """Return when no page has asked for a while and nothing is being written."""
-        self.last_seen = time.monotonic() + 40
-        while self.session.job.state == "running" or self.last_seen + patience > time.monotonic():
+    def wait_until_page_is_gone(self) -> None:
+        """Return when the page was closed, or when nothing was heard of it for long.
+
+        Browsers let a hidden page ask only once a minute, so silence says little.
+        """
+        self.last_seen = time.monotonic()
+        while self.session.job.state == "running" or not self._page_is_gone():
             time.sleep(0.5)
+
+    def _page_is_gone(self) -> bool:
+        silence = time.monotonic() - self.last_seen
+        return silence > (_RELOAD_SECONDS if self.page_said_goodbye else _SILENCE_SECONDS)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -96,6 +106,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/stop": lambda _: session.stop(),
             "/api/undo": lambda b: session.undo(b["backup"]),
             "/api/open": self._open,
+            "/api/goodbye": lambda _: None,
         }
         url = urlsplit(self.path)
         if url.path == "/api/drop":
@@ -121,7 +132,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self._send(HTTPStatus.FORBIDDEN, b"{}", "application/json")
             return
-        self.server.last_seen = max(self.server.last_seen, time.monotonic())
+        self.server.last_seen = time.monotonic()
+        self.server.page_said_goodbye = self.path == "/api/goodbye"
         try:
             length = int(self.headers.get("Content-Length") or 0) if reads_body else 0
             body = json.loads(self.rfile.read(length)) if length else {}

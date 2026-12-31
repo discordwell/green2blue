@@ -6,6 +6,7 @@ import json
 import time
 import urllib.error
 import urllib.request
+from dataclasses import replace
 
 import pytest
 
@@ -73,6 +74,19 @@ def test_the_whole_way(window):
 
     ask(window, "undo", {"backup": backup})
     assert ask(window, "state")["backups"][0]["moved"] is None
+
+
+def test_closing_the_window_in_the_middle_puts_the_backup_back(window):
+    state = ask(window, "state")
+    backup = state["backups"][0]["path"]
+    ask(window, "unlock", {"backup": backup, "password": "demo"})
+    window.session.places = replace(window.session.places, demo=True)  # slow enough to interrupt
+    move = {"export": state["exports"][0]["path"], "backup": backup}
+    ask(window, "start", move | {"country": "US", "leave_out": []})
+    window.session.close()
+    after = ask(window, "state")
+    assert after["job"]["state"] == "stopped"
+    assert after["backups"][0]["moved"] is None
 
 
 def test_a_dropped_file_is_taken(window, tmp_path):
