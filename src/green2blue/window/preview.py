@@ -8,7 +8,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from green2blue.accounting import Account
+from green2blue.accounting import Account, LeftOut
 from green2blue.converter.message_converter import APPLE_EPOCH, convert_messages
 from green2blue.parser.ndjson_parser import parse_lines
 from green2blue.parser.zip_reader import EXPECTED_NDJSON, ExtractedExport, open_export_zip
@@ -84,9 +84,12 @@ def looks_like_export(path: Path) -> bool:
 def preview(path: Path, country: str | None = None) -> Preview:
     """Read an export the way the move will, without writing anything."""
     with open_export_zip(path) as export:
-        messages = list(parse_lines(export.lines()))
-        country = country or detect_country(messages)
         account = Account()
+        messages = list(
+            parse_lines(export.lines(), lambda _line, _why: account.leave_out(LeftOut.UNREADABLE))
+        )
+        account.lines = len(messages) + account.left_out[LeftOut.UNREADABLE]
+        country = country or detect_country(messages)
 
         def size_of(data_path: str | None, name: str | None) -> int:
             member = export.find_media(data_path, name)

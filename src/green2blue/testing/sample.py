@@ -150,7 +150,7 @@ def make_iphone_backup(
     messages: int = 60,
     other_files: int = 30,
     device_name: str = "Sample iPhone",
-    ios_version: str = "26.3.1",
+    ios_version: str = "27.3.1",
     iterations: int = 1000,
 ) -> Path:
     """Create a backup folder with a few chats and files of its own."""

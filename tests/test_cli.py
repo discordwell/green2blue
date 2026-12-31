@@ -775,6 +775,14 @@ class TestProgressFormatting:
 
 
 class TestSmartNoArgs:
+    def test_no_args_on_a_desktop_opens_the_window(self):
+        with (
+            patch("green2blue.cli.has_desktop", return_value=True),
+            patch("green2blue.window.app.main", return_value=0) as window,
+        ):
+            assert main([]) == 0
+        window.assert_called_once_with()
+
     def test_no_args_tty_launches_wizard(self):
         """No args with TTY stdin should launch wizard."""
         with (

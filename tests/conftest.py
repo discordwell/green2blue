@@ -188,8 +188,9 @@ def make_ndjson_content(*records: dict) -> str:
 
 
 @pytest.fixture(autouse=True)
-def _own_state_folder(tmp_path_factory, monkeypatch):
-    """Keep undo copies out of the real home folder."""
+def _away_from_this_computer(tmp_path_factory, monkeypatch):
+    """Keep undo copies out of the real home folder, and open no window."""
+    monkeypatch.setenv("SSH_CONNECTION", "tests")
     monkeypatch.setenv("GREEN2BLUE_HOME", str(tmp_path_factory.mktemp("state")))
 
 
