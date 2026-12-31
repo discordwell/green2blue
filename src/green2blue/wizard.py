@@ -514,14 +514,14 @@ def _print_no_backups_help(scan: BackupScanResult | None = None) -> None:
     if platform.system() == "Darwin":
         print("    1. Connect your iPhone to your Mac with a cable")
         print("    2. Open Finder and select your iPhone in the sidebar")
-        print('    3. Click "Back Up Now"')
-        print("    4. Wait for the backup to complete, then run green2blue again")
+        print('    3. Tick "Encrypt local backup", or the iPhone leaves the messages out')
+        print('    4. Click "Back Up Now" and wait for the end, then run green2blue again')
     else:
         print("    1. Install Apple Devices (or iTunes) from the Microsoft Store")
         print("    2. Connect your iPhone to your PC with a cable")
         print("    3. Select your iPhone in Apple Devices (or click the phone icon in iTunes)")
-        print('    4. Under General, click "Back Up Now"')
-        print("    5. Wait for the backup to complete, then run green2blue again")
+        print('    4. Tick "Encrypt local backup", or the iPhone leaves the messages out')
+        print('    5. Click "Back Up Now" and wait for the end, then run green2blue again')
     print()
 
 
@@ -533,6 +533,8 @@ def _print_no_backups_help(scan: BackupScanResult | None = None) -> None:
 def _step_encryption(backup_info: BackupInfo) -> str | None:
     """Handle encrypted backups. Returns password or None."""
     if not backup_info.is_encrypted:
+        print("  This backup is not encrypted, so the iPhone would leave the messages out.")
+        print('  Better: tick "Encrypt local backup", back up again and start over.\n')
         return None
 
     try:

@@ -1457,8 +1457,10 @@ green2blue — Quick Start Guide
 
 3. CREATE AN iPHONE BACKUP
    Connect your iPhone to your computer with a cable.
-   - macOS: Open Finder, select your iPhone, click "Back Up Now"
-   - Windows: Open Apple Devices (or iTunes), select your iPhone, click "Back Up Now"
+   - macOS: Open Finder and select your iPhone.
+   - Windows: Open Apple Devices (or iTunes) and select your iPhone.
+   Tick "Encrypt local backup". Without it the iPhone leaves the messages out.
+   Then click "Back Up Now".
 
 4. RUN GREEN2BLUE
    Open Terminal (macOS) or Command Prompt (Windows) and run:
