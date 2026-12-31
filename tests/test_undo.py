@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from green2blue.ios import undo
 from green2blue.ios.backup import get_sms_db_path
 from green2blue.pipeline import run_pipeline
 from green2blue.testing.sample import make_android_export, make_iphone_backup
+from green2blue.window.preview import preview
 
 
 def _contents(folder: Path) -> dict[str, bytes]:
@@ -59,6 +61,8 @@ def test_every_line_is_accounted_for(export, phone):
     assert first.groups == len(tally.groups)
     assert first.files == tally.files
     assert first.left_out == tally.left_out
+    seen = preview(path, "US").account
+    assert replace(seen, examples={}) == replace(first, examples={})
 
     again = run_pipeline(path, str(backup), password=password).account
     assert (again.messages, again.photos) == (0, 0)

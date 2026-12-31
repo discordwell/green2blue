@@ -192,7 +192,9 @@ def run_pipeline(
         if dry_run:
             result.injection_stats = InjectionStats()
             result.injection_stats.messages_inserted = len(conversion.messages)
-            result.account.count_conversion(conversion)
+            result.account.count_messages(conversion)
+            for att in copied:
+                result.account.count_file(att.mime_type)
             return result
 
         _require_space(backup, work, bytes_total)

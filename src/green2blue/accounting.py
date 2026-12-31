@@ -15,10 +15,10 @@ class LeftOut(Enum):
     """Why a message was not taken over. The values are read by the user."""
 
     ALREADY_THERE = "Already on the iPhone"
-    REPEATED = "Twice in the export"
+    REPEATED = "Twice in the file"
     EMPTY = "Empty, or never downloaded on the Android phone"
     DRAFT = "Draft that was never sent"
-    UNREADABLE = "Damaged line in the export"
+    UNREADABLE = "Damaged in the file"
     CHOSEN = "Left out by you"
     REACTION_GONE = "Reaction that was changed or taken back"
 
@@ -50,24 +50,18 @@ class Account:
         if example and len(examples) < _EXAMPLES:
             examples.append(example)
 
-    def count_conversion(self, conversion: ConversionResult) -> None:
+    def count_messages(self, conversion: ConversionResult) -> None:
         """Count what will arrive, before anything is written."""
         self.reactions = sum(1 for msg in conversion.messages if msg.tapback)
         self.messages = len(conversion.messages) - self.reactions
         self.chats = len(conversion.chats)
         self.groups = sum(1 for chat in conversion.chats if chat.style == 43)
-        for msg in conversion.messages:
-            for att in msg.attachments:
-                self.count_file(att.mime_type)
 
-    def count_file(self, mime_type: str | None) -> None:
-        kind = (mime_type or "").split("/", 1)[0]
-        if kind == "image":
-            self.photos += 1
-        elif kind == "video":
-            self.videos += 1
-        else:
-            self.files += 1
+    def count_file(self, mime_type: str | None) -> str:
+        """Count one file, and return as what."""
+        kind = {"image": "photos", "video": "videos"}.get((mime_type or "").split("/")[0], "files")
+        setattr(self, kind, getattr(self, kind) + 1)
+        return kind
 
     @property
     def balanced(self) -> bool:

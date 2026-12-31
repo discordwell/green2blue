@@ -83,6 +83,24 @@ def test_a_dropped_file_is_taken(window, tmp_path):
     assert seen["account"]["lines"] == tally.lines
 
 
+def test_a_locked_file_opens_with_its_passphrase(window, tmp_path):
+    path = tmp_path / "messages.zip.ssef"
+    tally = make_android_export(path, messages=20, photos=1, passphrase="blue horse")
+    with pytest.raises(urllib.error.HTTPError) as locked:
+        ask(window, "drop?name=messages.zip.ssef", path.read_bytes())
+    assert json.loads(locked.value.read())["kind"] == "PassphraseNeededError"
+
+    state = ask(window, "state")
+    file = state["exports"][0]["path"]
+    seen = ask(window, "look", {"path": file, "passphrase": "blue horse"})
+    assert seen["account"]["lines"] == tally.lines
+
+    backup = state["backups"][0]["path"]
+    ask(window, "unlock", {"backup": backup, "password": "demo"})
+    ask(window, "start", {"export": file, "backup": backup, "country": "US", "leave_out": []})
+    assert finish(window)["account"]["messages"] == seen["account"]["messages"]
+
+
 @pytest.mark.parametrize("headers", [{}, {"X-Token": "guess"}, {"Host": "evil.example"}])
 def test_other_pages_get_nothing(window, headers):
     if "Host" in headers:
