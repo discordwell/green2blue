@@ -143,6 +143,9 @@ const screens = {
   after: { step: 3, picture: "messages", words: () => `
     <h1>Open Messages on the iPhone</h1>
     ${list("The old conversations are there. A large history takes a while to appear.", "Turn <b>Find My iPhone</b> on again.", "Names are missing? Add the account of the old phone: <b>Settings</b>, <b>Apps</b>, <b>Contacts</b>, <b>Contacts Accounts</b>.")}
+    <details><summary>The old messages disappear again</summary>
+      <p>iCloud has replaced them. Open <b>Settings</b>, your name, <b>iCloud</b>, <b>Messages</b> and turn it off. Then restore the backup once more.</p>
+    </details>
     ${actions(link("Back", "to:restore"), link("Start again", "again"))}` },
 };
 
