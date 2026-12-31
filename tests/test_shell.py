@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import types
@@ -73,6 +74,7 @@ def test_blank_mac_window_gives_way_to_the_browser(monkeypatch, browser):
     assert browser == [URL]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in for Edge is a shell script")
 def test_edge_window_opened_and_closed(windows, browser):
     windows("sleep 1")
     assert shell.show(URL) is True

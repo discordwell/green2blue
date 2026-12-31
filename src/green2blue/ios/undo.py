@@ -19,6 +19,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -138,7 +139,7 @@ class UndoPoint:
             fresh = target.with_name(target.name + NEW_SUFFIX)
             shutil.copy2(original, fresh)
             write_through(fresh)
-            os.replace(fresh, target)
+            swap_in(fresh, target)
             write_through(target.parent)
 
         wrong = [
@@ -184,7 +185,7 @@ class UndoPoint:
         with fresh.open("w", encoding="utf-8") as out:
             json.dump(content, out, indent=1)
         write_through(fresh)
-        os.replace(fresh, self.folder / _JOURNAL)
+        swap_in(fresh, self.folder / _JOURNAL)
         write_through(self.folder)
 
 
@@ -324,6 +325,22 @@ def sha1_of(path: Path) -> str:
         while chunk := src.read(1 << 20):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def swap_in(new: Path, target: Path) -> None:
+    """Replace a file in one step.
+
+    Windows refuses while anybody has the old one open: a virus scanner, or the window,
+    which looks at the journal once a second.
+    """
+    for attempt in range(100):
+        try:
+            os.replace(new, target)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == 99:
+                raise
+            time.sleep(0.05)
 
 
 def write_through(path: Path) -> None:

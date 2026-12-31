@@ -46,11 +46,11 @@ def ask(server, path, body=None, headers=None):
 
 
 def finish(server):
-    for _ in range(200):
+    for _ in range(20000):
         job = ask(server, "state")["job"]
         if job["state"] != "running":
             return job
-        time.sleep(0.05)
+        time.sleep(0.001)  # often enough to meet the end of the copy
     raise AssertionError("the move did not end")
 
 

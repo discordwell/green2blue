@@ -8,7 +8,6 @@ way into the backup when the backup is encrypted.
 from __future__ import annotations
 
 import hashlib
-import os
 import plistlib
 import shutil
 from pathlib import Path
@@ -23,7 +22,14 @@ from green2blue.ios.crypto import (
 )
 from green2blue.ios.manifest import ManifestDB, compute_file_id
 from green2blue.ios.plist_utils import patch_mbfile_blob
-from green2blue.ios.undo import NEW_SUFFIX, PrivateFolder, UndoPoint, sha1_of, write_through
+from green2blue.ios.undo import (
+    NEW_SUFFIX,
+    PrivateFolder,
+    UndoPoint,
+    sha1_of,
+    swap_in,
+    write_through,
+)
 
 _MADRID = "Library/Preferences/com.apple.madrid.plist"
 
@@ -156,7 +162,7 @@ class WorkingCopy:
 
         undo.will_replace(after)
         for target, new in fresh.items():
-            os.replace(new, target)
+            swap_in(new, target)
             write_through(target.parent)
 
     def _on_disk(self, domain: str, relative_path: str) -> Path:

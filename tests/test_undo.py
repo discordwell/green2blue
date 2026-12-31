@@ -89,7 +89,7 @@ def test_a_killed_run_is_undone_at_the_next_start(tmp_path, export, moment):
     before = _contents(backup)
     script = f"""
 import os
-from green2blue.ios import working_copy
+from green2blue.ios import undo
 from green2blue.pipeline import run_pipeline
 real, swaps = os.replace, []
 def replace(a, b):
@@ -97,7 +97,7 @@ def replace(a, b):
     if str(b).startswith({str(backup)!r}):
         os._exit(9)
 if {moment!r} == "swap":
-    working_copy.os.replace = replace
+    undo.os.replace = replace
 def on(event):
     if {moment!r} == "picture" and event.phase == "attachment_processed":
         os._exit(9)
