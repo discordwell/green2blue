@@ -1477,3 +1477,100 @@ class TestServiceDetection:
 
             im_account = db._detect_account("iMessage")
             assert im_account == "e:user@icloud.com"
+
+
+class TestAlphanumericSenderInjection:
+    def test_inject_indian_alphanumeric_and_numeric_messages(self, empty_sms_db):
+        from green2blue.converter.message_converter import convert_messages
+        from green2blue.models import AndroidSMS
+
+        android_messages = [
+            AndroidSMS(
+                address="AD-AXISBK-S",
+                body="INR 500 spent on card XX1234",
+                date=1700000001000,
+                type=1,
+            ),
+            AndroidSMS(
+                address="AD-AXISBK-S",
+                body="INR 1200 credited to A/c XX1234",
+                date=1700000002000,
+                type=1,
+            ),
+            AndroidSMS(
+                address="JE-JioPay-S",
+                body="Recharge of Rs 299 successful",
+                date=1700000003000,
+                type=1,
+            ),
+            AndroidSMS(
+                address="Google",
+                body="G-654321 is your verification code.",
+                date=1700000004000,
+                type=1,
+            ),
+            AndroidSMS(
+                address="9876543210",
+                body="See you at 6",
+                date=1700000005000,
+                type=1,
+            ),
+            AndroidSMS(
+                address="+919876543210",
+                body="On my way!",
+                date=1700000006000,
+                type=2,
+            ),
+        ]
+
+        converted = convert_messages(android_messages, country="IN")
+        with SMSDatabase(empty_sms_db) as db:
+            stats = db.inject(converted)
+            assert stats.messages_inserted == 6
+            assert stats.handles_inserted == 4
+            assert stats.chats_inserted == 4
+
+            handles = {
+                row["id"]: dict(row)
+                for row in db.conn.execute(
+                    "SELECT id, country, service, uncanonicalized_id FROM handle"
+                ).fetchall()
+            }
+            assert set(handles) == {
+                "AD-AXISBK-S",
+                "JE-JioPay-S",
+                "Google",
+                "+919876543210",
+            }
+            assert handles["AD-AXISBK-S"]["uncanonicalized_id"] == "AD-AXISBK-S"
+            assert handles["JE-JioPay-S"]["uncanonicalized_id"] == "JE-JioPay-S"
+            assert handles["Google"]["uncanonicalized_id"] == "Google"
+            assert handles["AD-AXISBK-S"]["country"] == ""
+            assert handles["+919876543210"]["country"] == "in"
+
+            chats = {
+                row["chat_identifier"]: dict(row)
+                for row in db.conn.execute(
+                    "SELECT guid, chat_identifier, style, is_filtered FROM chat"
+                ).fetchall()
+            }
+            assert chats["AD-AXISBK-S"]["guid"] == "any;-;AD-AXISBK-S"
+            assert chats["JE-JioPay-S"]["guid"] == "any;-;JE-JioPay-S"
+            assert chats["Google"]["guid"] == "any;-;Google"
+            assert chats["+919876543210"]["guid"] == "any;-;+919876543210"
+            assert all(c["style"] == 45 and c["is_filtered"] == 0 for c in chats.values())
+
+            # Both AD-AXISBK-S messages share one chat without creating duplicates
+            axis_count = db.conn.execute(
+                """
+                SELECT COUNT(*) FROM chat_message_join cmj
+                JOIN chat c ON c.ROWID = cmj.chat_id
+                WHERE c.chat_identifier = 'AD-AXISBK-S'
+                """
+            ).fetchone()[0]
+            assert axis_count == 2
+
+            # Re-injecting the same batch skips all 6 as duplicates
+            stats2 = db.inject(converted)
+            assert stats2.messages_inserted == 0
+            assert stats2.messages_skipped == 6

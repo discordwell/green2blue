@@ -56,11 +56,18 @@ def get_backup_dir() -> Path:
     if system == "Darwin":
         return Path.home() / "Library" / "Application Support" / "MobileSync" / "Backup"
     elif system == "Windows":
-        # Try both locations
+        # Check Apple Devices / MS Store iTunes path and legacy desktop iTunes path.
+        # Prefer whichever location actually contains backups so an empty legacy
+        # iTunes folder does not shadow Apple Devices backups.
+        apple_devices = Path.home() / "Apple" / "MobileSync" / "Backup"
         appdata = Path.home() / "AppData" / "Roaming" / "Apple Computer" / "MobileSync" / "Backup"
+        if appdata.exists() and any(appdata.iterdir()):
+            return appdata
+        if apple_devices.exists():
+            return apple_devices
         if appdata.exists():
             return appdata
-        return Path.home() / "Apple" / "MobileSync" / "Backup"
+        return apple_devices
     else:
         raise BackupNotFoundError(
             f"Unsupported platform: {system}",

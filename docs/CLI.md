@@ -40,7 +40,7 @@ Inject Android messages into an iPhone backup.
 
 | Flag | Description |
 |------|-------------|
-| `--country <code>` | Country code for phone normalization (default: US) |
+| `--country <code>` | Country code for phone normalization (default: US). Alphanumeric SMS sender IDs (e.g., `AD-AXISBK-S`, `Google`) are preserved verbatim regardless of country; `--country IN` also passes through Indian 7–8 digit extended short codes (e.g., `56161702`, `57575711`). |
 | `--ck-strategy <strategy>` | CloudKit metadata strategy: `none`, `fake-synced`, `pending-upload`, `icloud-reset` (default: none) |
 | `--mode <mode>` | Injection mode: `insert`, `overwrite`, `clone` (default: insert) |
 | `--sacrifice-chat <ROWID>` | Chat ROWID to sacrifice (repeatable, required for `--mode overwrite`) |
@@ -193,7 +193,7 @@ to inspect the recorded phase, last progress, and recommended recovery steps.
 green2blue looks for iPhone backups in the platform-specific default location:
 
 - **macOS**: `~/Library/Application Support/MobileSync/Backup/`
-- **Windows**: `%APPDATA%\Apple Computer\MobileSync\Backup\` or `%USERPROFILE%\Apple\MobileSync\Backup\`
+- **Windows**: `%USERPROFILE%\Apple\MobileSync\Backup\` (Apple Devices app / Microsoft Store iTunes) or `%APPDATA%\Apple Computer\MobileSync\Backup\` (legacy desktop iTunes)
 
 Use `--backup-root` to override this on any command that accesses backups.
 

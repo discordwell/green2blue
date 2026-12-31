@@ -47,7 +47,7 @@ def prompt_for_backup_password(
 
     label_text = prompt_label.strip() or "backup"
     print(f"\nThis {label_text} is encrypted. Enter the local backup password.")
-    print("(This is the Finder/iTunes backup password, not your Apple ID.)\n")
+    print("(This is the Finder, Apple Devices, or iTunes backup password, not your Apple ID.)\n")
 
     for attempt in range(3):
         password = getpass.getpass("Backup password: ").strip()

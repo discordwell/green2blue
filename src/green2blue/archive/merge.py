@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from green2blue.archive.db import CanonicalArchive
-from green2blue.converter.phone import normalize_phone
+from green2blue.converter.phone import is_alphanumeric_sender, normalize_phone
 from green2blue.exceptions import PhoneNormalizationError
 
 _WS_RE = re.compile(r"\s+")
@@ -365,6 +365,8 @@ def _normalize_identity_hint(value: object, country: str) -> str | None:
         return None
     if "@" in cleaned:
         return f"email:{cleaned}"
+    if is_alphanumeric_sender(cleaned):
+        return f"opaque:{cleaned}"
     if any(ch.isdigit() for ch in cleaned):
         try:
             return f"phone:{normalize_phone(cleaned, country)}"

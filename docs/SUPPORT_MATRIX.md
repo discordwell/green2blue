@@ -5,7 +5,7 @@ iOS restore path.
 
 ## Fully supported
 
-- SMS text messages
+- SMS text messages (including alphanumeric sender IDs such as Indian DLT headers like `AD-AXISBK-S`, `JE-JioPay-S`, brand names like `Google`, mixed alphanumeric IDs like `AX-611123`, and Indian 7–8 digit extended short codes such as `56161702` and `57575711` with `--country IN`)
 - MMS text + image messages
 - MMS text + video messages
 - Group MMS threads

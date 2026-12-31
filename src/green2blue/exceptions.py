@@ -57,7 +57,8 @@ class BackupError(Green2BlueError):
     """An iPhone backup could not be found or is invalid."""
 
     hint = (
-        "Create a local backup in Finder (macOS) or iTunes (Windows) first. "
+        "Create a local backup in Finder (macOS), Apple Devices (Windows), "
+        "or iTunes (older Windows) first. "
         "Make sure 'Encrypt local backup' matches your intended usage."
     )
 
@@ -67,7 +68,7 @@ class BackupNotFoundError(BackupError):
 
     hint = (
         "No backups found. Connect your iPhone and create a local backup via "
-        "Finder (macOS) or iTunes (Windows)."
+        "Finder (macOS), Apple Devices (Windows), or iTunes (older Windows)."
     )
 
 

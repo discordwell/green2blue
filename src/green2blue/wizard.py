@@ -384,7 +384,13 @@ def _us_numbers_pass(export_path: Path) -> bool:
 
 
 def _sample_numbers(export_path: Path) -> list[str]:
-    """Collect a small sample of message addresses for inference checks."""
+    """Collect a small sample of numeric message addresses for country inference.
+
+    Alphanumeric sender IDs (e.g., ``AD-AXISBK-S``, ``Google``) carry no
+    country-calling-code information and are skipped so they do not bias
+    country detection.
+    """
+    from green2blue.converter.phone import is_alphanumeric_sender
     from green2blue.parser.ndjson_parser import parse_ndjson
     from green2blue.parser.zip_reader import open_export_zip
 
@@ -392,6 +398,8 @@ def _sample_numbers(export_path: Path) -> list[str]:
     with open_export_zip(export_path) as export:
         for msg in parse_ndjson(export.ndjson_path):
             if hasattr(msg, "address") and msg.address:
+                if is_alphanumeric_sender(msg.address):
+                    continue
                 numbers.append(msg.address)
             if len(numbers) >= 20:
                 break
@@ -497,10 +505,10 @@ def _print_no_backups_help(scan: BackupScanResult | None = None) -> None:
         print('    3. Click "Back Up Now"')
         print("    4. Wait for the backup to complete, then run green2blue again")
     else:
-        print("    1. Install iTunes from the Microsoft Store")
+        print("    1. Install Apple Devices (or iTunes) from the Microsoft Store")
         print("    2. Connect your iPhone to your PC with a cable")
-        print("    3. Click the phone icon in iTunes")
-        print('    4. Click "Back Up Now"')
+        print("    3. Select your iPhone in Apple Devices (or click the phone icon in iTunes)")
+        print('    4. Under General, click "Back Up Now"')
         print("    5. Wait for the backup to complete, then run green2blue again")
     print()
 
@@ -1023,8 +1031,8 @@ def _print_manual_restore_instructions() -> None:
         print("    5. Your Android messages will appear in Messages!")
     else:
         print("    1. Connect your iPhone to your PC")
-        print("    2. Open iTunes and click the phone icon")
-        print('    3. Click "Restore Backup" and select this backup')
+        print("    2. Open Apple Devices (or iTunes) and select your iPhone")
+        print('    3. Under General, click "Restore Backup" and select this backup')
         print("    4. Wait for the restore to complete")
         print("    5. Your Android messages will appear in Messages!")
     print()
