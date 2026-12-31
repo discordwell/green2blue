@@ -120,7 +120,7 @@ progress::-moz-progress-bar { background: var(--field); }
 .cable { width: 74px; border-top: 6px dotted #ffffffb0; }
 .laptop { width: 210px; flex: none; } .laptop .lid { background: #0f1a22; padding: 8px; border-radius: 12px 12px 0 0; } .laptop .lid > div { background: #fff; height: 118px; border-radius: 5px; display: grid; place-items: center; text-align: center; padding: 8px; } .laptop::after { content: ""; display: block; height: 11px; margin: 0 -14px; background: #c5d0d6; border-radius: 0 0 10px 10px; }
 
-.crossing { position: relative; width: 100%; height: 100%; min-height: 250px; color: #fff; }
+.crossing { position: relative; width: 100%; max-width: 420px; height: 100%; min-height: 250px; color: #fff; }
 .crossing .phone { position: absolute; left: 2%; top: 50%; width: 118px; height: 222px; margin-top: -111px; border-radius: 22px; padding: 6px; }
 .crossing .glass { border-radius: 17px; padding: 26px 9px; }
 .crossing .new { position: absolute; right: 5%; top: 50%; width: 172px; margin-top: -64px; text-align: center; font-size: 14px; }
@@ -140,6 +140,7 @@ progress::-moz-progress-bar { background: var(--field); }
   #words { grid-area: 3 / 1; padding: 24px 20px 32px; justify-content: start; gap: 16px; max-width: none; }
   h1 { font-size: 28px; }
 }
+@media (min-width: 861px) { body { height: 100vh; } #words { overflow-y: auto; justify-content: safe center; } }
 @media (min-width: 861px) and (max-width: 1000px) { #field .scene { zoom: .88; } }
 @media (min-width: 1001px) and (min-height: 680px) { #field .scene:has(> .phone:only-child) { zoom: 1.2; } .crossing { zoom: 1.2; } }
 @media (min-width: 1280px) and (min-height: 760px) { #field .scene, #field .scene:has(> .phone:only-child), .crossing { zoom: 1.35; } }
