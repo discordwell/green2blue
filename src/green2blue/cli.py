@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -458,6 +460,10 @@ def main(argv: list[str] | None = None) -> int:
     effective_argv = argv if argv is not None else sys.argv[1:]
 
     # Smart pre-parse checks (before argparse can error on unknown subcommands)
+    if not effective_argv and has_desktop():
+        from green2blue.window.app import main as open_window
+
+        return open_window()
     if not effective_argv and is_interactive_stdin():
         from green2blue.wizard import run_wizard
 
@@ -482,6 +488,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
 
+    if args.demo:
+        from green2blue.window.app import main as open_window
+
+        return open_window(demo=args.demo)
+
     if not hasattr(args, "func"):
         parser.print_help()
         return 1
@@ -498,12 +509,28 @@ def main(argv: list[str] | None = None) -> int:
         return 130
 
 
+def has_desktop() -> bool:
+    """Whether a window can be shown here."""
+    if os.environ.get("SSH_CONNECTION"):
+        return False
+    if platform.system() in ("Darwin", "Windows"):
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="green2blue",
         description="Transfer SMS/MMS/RCS messages from Android to iPhone.",
     )
     parser.add_argument("--version", action="version", version=f"green2blue {__version__}")
+    parser.add_argument(
+        "--demo",
+        nargs="?",
+        const="mac",
+        choices=("mac", "windows"),
+        help="Open the window with an invented phone and invented messages",
+    )
 
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
@@ -1430,8 +1457,10 @@ green2blue — Quick Start Guide
 
 3. CREATE AN iPHONE BACKUP
    Connect your iPhone to your computer with a cable.
-   - macOS: Open Finder, select your iPhone, click "Back Up Now"
-   - Windows: Open Apple Devices (or iTunes), select your iPhone, click "Back Up Now"
+   - macOS: Open Finder and select your iPhone.
+   - Windows: Open Apple Devices (or iTunes) and select your iPhone.
+   Tick "Encrypt local backup". Without it the iPhone leaves the messages out.
+   Then click "Back Up Now".
 
 4. RUN GREEN2BLUE
    Open Terminal (macOS) or Command Prompt (Windows) and run:

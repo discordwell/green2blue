@@ -96,6 +96,7 @@ def run_pipeline(
     injection_mode: InjectionMode = InjectionMode.INSERT,
     sacrifice_chats: list[int] | None = None,
     disable_icloud_sync: bool = False,
+    leave_out_chats: frozenset[str] = frozenset(),
     progress_callback: PipelineProgressCallback | None = None,
 ) -> PipelineResult:
     """Put the messages of an export into an iPhone backup.
@@ -114,6 +115,7 @@ def run_pipeline(
         injection_mode: INSERT (default) or OVERWRITE existing sacrifice messages.
         sacrifice_chats: Chat ROWIDs to sacrifice (required for OVERWRITE mode).
         disable_icloud_sync: Flip CloudKitSyncingEnabled=False in madrid.plist.
+        leave_out_chats: Chat identifiers of conversations that stay behind.
         progress_callback: Told of each step. An exception from it stops the
             run, and the backup is put back as it was.
     """
@@ -158,6 +160,8 @@ def run_pipeline(
             account=result.account,
         )
         del messages
+        if leave_out_chats:
+            _leave_out(conversion, leave_out_chats, result.account)
         result.conversion_warnings = conversion.warnings
         result.skipped_count = conversion.skipped_count
         copied = [att for msg in conversion.messages for att in msg.attachments]
@@ -251,6 +255,15 @@ def _media_finder(export: ExtractedExport) -> FindMedia:
         return Media(member, size)
 
     return find
+
+
+def _leave_out(conversion: ConversionResult, chats: frozenset[str], account: Account) -> None:
+    kept = [msg for msg in conversion.messages if msg.chat_identifier not in chats]
+    account.left_out[LeftOut.CHOSEN] += len(conversion.messages) - len(kept)
+    conversion.messages = kept
+    conversion.chats = [c for c in conversion.chats if c.chat_identifier not in chats]
+    needed = {msg.handle_id for msg in kept} | {p for c in conversion.chats for p in c.participants}
+    conversion.handles = [h for h in conversion.handles if h.id in needed]
 
 
 def _require_space(backup: BackupInfo, work: WorkingCopy, media: int) -> None:
@@ -352,17 +365,7 @@ def _count_conversion(account: Account, conversion: ConversionResult) -> None:
     account.groups = sum(1 for chat in conversion.chats if chat.style == 43)
     for msg in conversion.messages:
         for att in msg.attachments:
-            _count_file(account, att.mime_type)
-
-
-def _count_file(account: Account, mime_type: str | None) -> None:
-    kind = (mime_type or "").split("/", 1)[0]
-    if kind == "image":
-        account.photos += 1
-    elif kind == "video":
-        account.videos += 1
-    else:
-        account.files += 1
+            account.count_file(att.mime_type)
 
 
 def _count_finished(backup: BackupInfo, password: str | None, result: PipelineResult) -> None:
@@ -393,7 +396,7 @@ def _count_finished(backup: BackupInfo, password: str | None, result: PipelineRe
             " JOIN attachment a ON a.ROWID = ours.id WHERE kind = 'a'"
         ):
             if path and size and _file_is_there(backup, manifest, path.removeprefix("~/"), size):
-                _count_file(account, mime_type)
+                account.count_file(mime_type)
 
 
 def _file_is_there(backup: BackupInfo, manifest: ManifestDB, relative: str, size: int) -> bool:

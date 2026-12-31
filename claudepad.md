@@ -334,8 +334,8 @@
 - `idevicebackup2 restore` may occasionally fail the first MobileBackup2 protocol exchange with `Could not perform backup protocol version exchange, error code -1`; on this device an immediate retry from the unchanged prepared image often succeeds
 
 ## CloudKit sync test in progress
-- 6 test messages injected into main backup (00008101-000E60C43C40001E) with password `glorious1`
+- 6 test messages injected into main backup (<UDID>) with password `<backup password>`
 - Restore checkpoint moved to /tmp/ during restore (must move back after)
 - Secondary backup (031457) also moved to /tmp/
 - Test phones: +15550000001 through +15550000006 (Tests A-F)
-- After restore+sync, run: `python scripts/wet_test_sync.py --diagnose <backup_path> --password glorious1`
+- After restore+sync, run: `python scripts/wet_test_sync.py --diagnose <backup_path> --password <backup password>`

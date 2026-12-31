@@ -9,13 +9,13 @@ Tests the complete overwrite mode pipeline:
 
 Usage:
     # Phase 1: Find sacrifice chat and show info
-    python scripts/wet_test_full_overwrite.py --password glorious1 --info
+    python scripts/wet_test_full_overwrite.py --password <backup password> --info
 
     # Phase 2: Run the full overwrite pipeline
-    python scripts/wet_test_full_overwrite.py --password glorious1
+    python scripts/wet_test_full_overwrite.py --password <backup password>
 
     # Phase 3: After restore + Apple ID sign-in, diagnose
-    python scripts/wet_test_full_overwrite.py --password glorious1 --diagnose
+    python scripts/wet_test_full_overwrite.py --password <backup password> --diagnose
 """
 from __future__ import annotations
 
@@ -175,13 +175,13 @@ def show_info(conn: sqlite3.Connection) -> int:
         print(f"  ROWID={last['ROWID']} {direction}: {repr((last['text'] or '')[:60])}")
 
     print("\n--- CLI Command ---")
-    print("python scripts/wet_test_full_overwrite.py --password glorious1")
+    print("python scripts/wet_test_full_overwrite.py --password <backup password>")
     print("\nThis will run:")
     print("  green2blue inject <export.zip> \\")
     print("    --mode overwrite \\")
     print(f"    --sacrifice-chat {info['chat_rowid']} \\")
     print("    --disable-icloud-sync \\")
-    print("    --password glorious1")
+    print("    --password <backup password>")
 
     return 0
 

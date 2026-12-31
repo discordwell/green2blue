@@ -19,3 +19,4 @@ build/
 conda-recipe/
 docs/PUBLISHING.md
 .github/workflows/publish-package.yml
+.coverage

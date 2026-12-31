@@ -30,6 +30,7 @@ class BackupInfo:
     product_version: str
     is_encrypted: bool
     date: str | None = None
+    is_finished: bool = True
 
 
 @dataclass(frozen=True)
@@ -50,29 +51,34 @@ class BackupScanResult:
     skipped: tuple[BackupScanIssue, ...]
 
 
-def get_backup_dir() -> Path:
-    """Return the platform-specific iPhone backup directory."""
+def get_backup_dirs() -> list[Path]:
+    """The folders in which this computer keeps iPhone backups.
+
+    Windows has two: Apple Devices and iTunes from the Microsoft Store use the
+    first, iTunes from Apple's website the second.
+    """
     system = platform.system()
     if system == "Darwin":
-        return Path.home() / "Library" / "Application Support" / "MobileSync" / "Backup"
-    elif system == "Windows":
-        # Check Apple Devices / MS Store iTunes path and legacy desktop iTunes path.
-        # Prefer whichever location actually contains backups so an empty legacy
-        # iTunes folder does not shadow Apple Devices backups.
-        apple_devices = Path.home() / "Apple" / "MobileSync" / "Backup"
-        appdata = Path.home() / "AppData" / "Roaming" / "Apple Computer" / "MobileSync" / "Backup"
-        if appdata.exists() and any(appdata.iterdir()):
-            return appdata
-        if apple_devices.exists():
-            return apple_devices
-        if appdata.exists():
-            return appdata
-        return apple_devices
-    else:
-        raise BackupNotFoundError(
-            f"Unsupported platform: {system}",
-            hint="green2blue supports macOS and Windows.",
-        )
+        return [Path.home() / "Library" / "Application Support" / "MobileSync" / "Backup"]
+    if system == "Windows":
+        roaming = Path.home() / "AppData" / "Roaming"
+        return [
+            Path.home() / "Apple" / "MobileSync" / "Backup",
+            roaming / "Apple Computer" / "MobileSync" / "Backup",
+        ]
+    raise BackupNotFoundError(
+        f"Unsupported platform: {system}",
+        hint="green2blue supports macOS and Windows.",
+    )
+
+
+def get_backup_dir() -> Path:
+    """The backup folder to name to a person: the one that holds something."""
+    folders = get_backup_dirs()
+    for folder in folders:
+        if folder.exists() and any(folder.iterdir()):
+            return folder
+    return folders[0]
 
 
 def scan_backups(backup_root: Path | None = None) -> BackupScanResult:
@@ -85,13 +91,11 @@ def scan_backups(backup_root: Path | None = None) -> BackupScanResult:
         BackupScanResult with valid backups and skipped-entry diagnostics.
     """
     root = backup_root or get_backup_dir()
-
-    if not root.exists():
-        return BackupScanResult(root=root, backups=(), skipped=())
+    folders = [backup_root] if backup_root else get_backup_dirs()
 
     backups: list[BackupInfo] = []
     skipped: list[BackupScanIssue] = []
-    for entry in root.iterdir():
+    for entry in (e for folder in folders if folder.exists() for e in folder.iterdir()):
         if not entry.is_dir():
             continue
         # Skip restore checkpoint directories (green2blue safety copies)
@@ -259,10 +263,12 @@ def _read_backup_info(path: Path) -> BackupInfo:
 
     # Read date from Status.plist if available
     date_str = None
+    is_finished = True
     status_path = path / "Status.plist"
     if status_path.exists():
         with open(status_path, "rb") as f:
             status = plistlib.load(f)
+        is_finished = status.get("SnapshotState", "finished") == "finished"
         date_val = status.get("Date")
         if date_val:
             date_str = str(date_val)
@@ -274,4 +280,5 @@ def _read_backup_info(path: Path) -> BackupInfo:
         product_version=info.get("Product Version", "Unknown"),
         is_encrypted=is_encrypted,
         date=date_str,
+        is_finished=is_finished,
     )
