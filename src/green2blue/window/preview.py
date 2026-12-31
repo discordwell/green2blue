@@ -23,9 +23,11 @@ class Chat:
 
     key: str
     name: str
-    messages: int = 0
-    pictures: int = 0
     last: int = 0
+    messages: int = 0
+    photos: int = 0
+    videos: int = 0
+    files: int = 0
 
 
 @dataclass
@@ -104,10 +106,10 @@ def preview(path: Path, country: str | None = None, passphrase: str | None = Non
             chats[key] = Chat(key, ", ".join(names.get(_tail(p), p) for p in people))
         chat = chats[key]
         chat.messages += 1
-        chat.pictures += len(msg.attachments)
         chat.last = max(chat.last, _unix(msg.date))
         for att in msg.attachments:
-            account.count_file(att.mime_type)
+            kind = account.count_file(att.mime_type)
+            setattr(chat, kind, getattr(chat, kind) + 1)
     account.messages = len(result.messages)
     account.chats = len(result.chats)
     account.groups = sum(1 for chat in result.chats if chat.style == 43)

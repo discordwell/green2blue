@@ -13,10 +13,10 @@ class LeftOut(Enum):
     """Why a message was not taken over. The values are read by the user."""
 
     ALREADY_THERE = "Already on the iPhone"
-    REPEATED = "Twice in the export"
+    REPEATED = "Twice in the file"
     EMPTY = "Empty, or never downloaded on the Android phone"
     DRAFT = "Draft that was never sent"
-    UNREADABLE = "Damaged line in the export"
+    UNREADABLE = "Damaged in the file"
     CHOSEN = "Left out by you"
 
 
@@ -45,14 +45,11 @@ class Account:
         if example and len(examples) < _EXAMPLES:
             examples.append(example)
 
-    def count_file(self, mime_type: str | None) -> None:
-        kind = (mime_type or "").split("/", 1)[0]
-        if kind == "image":
-            self.photos += 1
-        elif kind == "video":
-            self.videos += 1
-        else:
-            self.files += 1
+    def count_file(self, mime_type: str | None) -> str:
+        """Count one file, and return as what."""
+        kind = {"image": "photos", "video": "videos"}.get((mime_type or "").split("/")[0], "files")
+        setattr(self, kind, getattr(self, kind) + 1)
+        return kind
 
     @property
     def balanced(self) -> bool:

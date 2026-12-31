@@ -39,6 +39,7 @@ Changelog = "https://github.com/discordwell/green2blue/releases"
 device = ["pymobiledevice3>=4.0"]
 dev = [
     "build>=1.2",
+    "playwright>=1.48",
     "pytest>=7.0",
     "pytest-cov>=4.0",
     "ruff>=0.4",

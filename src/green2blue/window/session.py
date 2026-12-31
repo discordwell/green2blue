@@ -8,11 +8,19 @@ import platform
 import shutil
 import threading
 import time
+import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from green2blue.exceptions import Green2BlueError, PassphraseNeededError, WrongPasswordError
+from green2blue.exceptions import (
+    ExportError,
+    Green2BlueError,
+    PassphraseNeededError,
+    WrongPassphraseError,
+    WrongPasswordError,
+)
 from green2blue.ios import undo
 from green2blue.ios.backup import BackupInfo, get_backup_dirs, scan_backups
 from green2blue.ios.crypto import EncryptedBackup
@@ -97,7 +105,16 @@ class Session:
         passphrase = passphrase or self._passphrases.get(path)
         key = (str(file), file.stat().st_mtime)
         if key not in self._previews or (country and self._previews[key].country != country):
-            self._previews[key] = preview(file, country, passphrase)
+            try:
+                self._previews[key] = preview(file, country, passphrase)
+            except (PassphraseNeededError, WrongPassphraseError):
+                raise
+            except (ExportError, zipfile.BadZipFile, zlib.error, EOFError, OSError) as e:
+                logger.warning("Cannot read %s: %s", file.name, e)
+                raise Green2BlueError(
+                    "This is not the file from the old phone, or it did not arrive whole.",
+                    hint="Nothing was changed. Save it again on the old phone and bring it here.",
+                ) from e
             if passphrase:
                 self._passphrases[path] = passphrase
         seen = self._previews[key]
