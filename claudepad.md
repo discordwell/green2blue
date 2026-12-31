@@ -32,6 +32,17 @@
 
 # Session Summaries
 
+## 2026-12-31T22:10Z - A window instead of a terminal, undo, honest count, two downloads (0.2.0)
+- **Window** (`window/`): three steps with drawings, green to blue. `green2blue` opens it, `green2blue --demo` shows it with an invented phone. Local server with a token, page in plain JS. `tests/test_window_page.py` drives it in a real browser: run it after every change in `static/`, the server tests do not see a broken page.
+- **Undo** (`ios/undo.py`): copies only what a run replaces and writes down what it adds, outside MobileSync. Any error, stop or kill leads back to the exact backup. The full copy beside the backup is gone.
+- **Account** (`accounting.py`): every line of the export is in the backup or has a reason; counted from the finished backup.
+- **Losses found and mended:** photos of the same second, groups split by the owner's own number, a text to two people filed under the first, renamed pictures (`#`, `?`, `%`), business and e-mail senders, subjects, HTML text. Pull request 1 from GitHub is taken over.
+- **Export app 2.13:** encrypted exports (`.ssef`) are read in place. Android 17 hides encrypted RCS from it, and Google Messages is reported to keep sent RCS back since about May 2026; the window notices the second.
+- **Reactions** become tapbacks only with `--reactions tapback`, because nobody has seen one in an SMS chat on a phone. `docs/PHONE_TEST.md` settles it.
+- **Downloads:** one universal2 `.dmg`, one Windows installer. The old "Intel" Mac file was an arm64 program. `release.yml` can be started by hand and then publishes nothing. It has never run on GitHub.
+- **Speed:** 200,000 messages with 10,000 photos 29 s and 423 MB; with 8 GB of pictures 55 s. Before, the time grew with the square of the number of photos.
+- **Not proven:** restoring a changed backup on iOS 27.
+
 ## 2026-06-19T00:00Z - Fix silent data loss for "00" international-prefix numbers (+9 tests)
 - Clean tree, no WIP. Audited the conversion entry points (`converter/phone.py`, `converter/message_converter.py`, `parser/ndjson_parser.py`) — the least-touched-recently consequential path, since direction/overwrite bugs were already handled in the last two passes.
 - **Bug (data loss, international users):** `normalize_phone` handled `+` and single trunk-zero prefixes but NOT the ITU-T `00` international access prefix used everywhere outside North America. A foreign contact stored as `0049170...` / `0044...` (extremely common on EU/Asia/Africa phones — it's how those regions dial and store international numbers) failed `PhoneNormalizationError`. For SMS that **silently skips the entire message** (`convert_messages` catches the error and increments `skipped_count`); for MMS it drops that participant. Reproduced: `00491701234567` (GB) → 0 messages, 1 skipped.
