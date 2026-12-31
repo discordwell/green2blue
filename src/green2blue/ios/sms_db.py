@@ -18,7 +18,7 @@ import logging
 import plistlib
 import sqlite3
 import uuid
-from collections import deque
+from collections import Counter, deque
 from dataclasses import replace as dc_replace
 from pathlib import Path
 
@@ -197,7 +197,7 @@ class SMSDatabase:
             cursor = self.conn.cursor()
 
             # Load existing message hashes for dedup
-            existing_hashes = set()
+            existing_hashes: Counter[str] = Counter()
             if skip_duplicates:
                 existing_hashes = self._load_existing_message_hashes()
 
@@ -219,7 +219,8 @@ class SMSDatabase:
                 # Duplicate check
                 if skip_duplicates:
                     msg_hash = message_content_hash(msg)
-                    if msg_hash in existing_hashes:
+                    if existing_hashes[msg_hash] > 0:
+                        existing_hashes[msg_hash] -= 1
                         stats.messages_skipped += 1
                         continue
 
@@ -474,12 +475,17 @@ class SMSDatabase:
         cursor.execute("SELECT ROWID, guid FROM chat")
         return {row["guid"]: row["ROWID"] for row in cursor.fetchall()}
 
-    def _load_existing_message_hashes(self) -> set[str]:
-        """Load content hashes of existing messages for dedup."""
+    def _load_existing_message_hashes(self) -> Counter[str]:
+        """Count the content hashes of existing messages for dedup.
+
+        Several photos of one second share a hash, so the number of rows counts.
+        """
         cursor = self.conn.cursor()
-        hashes = set()
+        hashes: Counter[str] = Counter()
         cursor.execute("""
             SELECT DISTINCT
+                m.ROWID,
+                m.is_from_me,
                 m.service,
                 m.text,
                 m.date,
@@ -507,9 +513,9 @@ class SMSDatabase:
             content = (
                 f"{row['service']}|{row['handle_id'] or ''}|"
                 f"{row['chat_identifier']}|{row['group_members']}|"
-                f"{row['date']}|{row['text'] or ''}"
+                f"{int(row['is_from_me'] or 0)}|{row['date']}|{row['text'] or ''}"
             )
-            hashes.add(hashlib.sha256(content.encode()).hexdigest())
+            hashes[hashlib.sha256(content.encode()).hexdigest()] += 1
         return hashes
 
     def _insert_handle(self, cursor: sqlite3.Cursor, handle: iOSHandle) -> int:

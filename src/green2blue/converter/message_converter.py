@@ -10,9 +10,16 @@ import hashlib
 import logging
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import replace
+from functools import lru_cache, partial
 from pathlib import PurePosixPath
 
+from green2blue.converter.participants import (
+    Participants,
+    find_participants,
+    read_parties,
+)
 from green2blue.converter.phone import is_alphanumeric_sender, normalize_address
 from green2blue.converter.timestamp import unix_ms_to_ios_ns, unix_s_to_ios_ns
 from green2blue.exceptions import PhoneNormalizationError
@@ -142,7 +149,7 @@ def convert_messages(
         ConversionResult with iOS messages, handles, and chats.
     """
     result = ConversionResult()
-    seen_hashes: set[str] = set()
+    seen: set[tuple[str, tuple[str, ...]]] = set()
 
     # Track handles by (id, service) for dedup (matches sms_db composite key)
     handles_by_id: dict[tuple[str, str], iOSHandle] = {}
@@ -151,12 +158,15 @@ def convert_messages(
     # Group messages by conversation for chat creation
     conversations: dict[str, list[iOSMessage]] = defaultdict(list)
 
+    normalize = lru_cache(maxsize=None)(partial(normalize_address, country=country))
+    participants = find_participants(messages, normalize)
+
     for msg in messages:
         try:
             if isinstance(msg, AndroidSMS):
                 ios_msg = _convert_sms(msg, country, service)
             elif isinstance(msg, AndroidMMS):
-                ios_msg = _convert_mms(msg, country, service)
+                ios_msg = _convert_mms(msg, normalize, participants, service)
             else:
                 warning = f"Unsupported message type: {type(msg).__name__}"
                 logger.warning("%s", warning)
@@ -182,12 +192,14 @@ def convert_messages(
 
         # Duplicate detection
         if skip_duplicates:
-            content_hash = message_content_hash(ios_msg)
-            if content_hash in seen_hashes:
+            # Two photos of the same second differ only in the file they carry.
+            files = tuple(att.source_data_path or "" for att in ios_msg.attachments)
+            identity = (message_content_hash(ios_msg), files)
+            if identity in seen:
                 result.skipped_count += 1
                 result.duplicate_count += 1
                 continue
-            seen_hashes.add(content_hash)
+            seen.add(identity)
 
         result.messages.append(ios_msg)
 
@@ -305,46 +317,30 @@ def _convert_sms(sms: AndroidSMS, country: str, service: str = "SMS") -> iOSMess
     )
 
 
-def _convert_mms(mms: AndroidMMS, country: str, service: str = "SMS") -> iOSMessage | None:
+def _convert_mms(
+    mms: AndroidMMS,
+    normalize: Callable[[str], str],
+    participants: Participants,
+    service: str = "SMS",
+) -> iOSMessage | None:
     """Convert a single Android MMS to an iOS message."""
     is_from_me = mms.msg_box in MMS_OUTGOING_BOXES  # only INBOX (1) is received
 
-    # Find the sender (type 137) and recipients (type 151)
-    sender = None
-    recipients = []
-    all_phones = []
+    parties = read_parties(mms, normalize)
+    contacts = [r for r in parties.recipients if r not in participants.own_numbers]
+    contacts = contacts or list(parties.recipients)
 
-    for addr in mms.addresses:
-        try:
-            normalized = normalize_address(addr.address, country)
-        except PhoneNormalizationError:
-            logger.warning("Cannot normalize MMS address %r, skipping", addr.address)
-            continue
-
-        if addr.type == 137:  # FROM
-            sender = normalized
-        elif addr.type == 151:  # TO
-            recipients.append(normalized)
-
-        all_phones.append(normalized)
-
-    # Determine the handle (contact) for this message
     if is_from_me:
-        # Sent MMS — handle is the recipient (or first recipient for group)
-        handle_phone = recipients[0] if recipients else (sender or "")
+        handle_phone = contacts[0] if contacts else (parties.sender or "")
     else:
-        # Received MMS — handle is the sender
-        handle_phone = sender or (recipients[0] if recipients else "")
+        handle_phone = parties.sender or (contacts[0] if contacts else "")
 
     if not handle_phone:
         logger.warning("MMS has no usable sender/recipient addresses, skipping")
         return None
 
-    # Determine if this is a group chat
-    # Group = more than 2 unique participants
-    unique_phones = sorted(set(all_phones))
-    is_group = len(unique_phones) > 2
-    group_members = tuple(unique_phones) if is_group else ()
+    group_members = participants.group_members(mms, parties)
+    is_group = bool(group_members)
 
     # Group chats use opaque chat identifiers on modern iOS.
     chat_identifier = compute_group_chat_identifier(group_members) if is_group else handle_phone

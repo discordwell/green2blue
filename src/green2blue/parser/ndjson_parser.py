@@ -18,6 +18,9 @@ from green2blue.models import AndroidMMS, AndroidSMS, MMSAddress, MMSPart
 
 logger = logging.getLogger(__name__)
 
+# Android writes this where the owner's own number belongs in a sent MMS.
+_OWNER_PLACEHOLDER = "insert-address-token"
+
 
 def parse_ndjson(
     path: Path | str,
@@ -162,7 +165,7 @@ def _parse_mms(record: dict, line_num: int) -> AndroidMMS:
         )
 
     # Parse addresses — support both real SMS IE format and legacy format
-    addresses = _parse_mms_addresses(record)
+    addresses = [a for a in _parse_mms_addresses(record) if a.address != _OWNER_PLACEHOLDER]
 
     return AndroidMMS(
         date=date,

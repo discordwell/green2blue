@@ -261,7 +261,10 @@ def message_content_hash(msg: iOSMessage) -> str:
     """
     text = compose_message_text(msg.text, len(msg.attachments)) or ""
     group_key = ",".join(sorted(msg.group_members))
-    content = f"{msg.service}|{msg.handle_id}|{msg.chat_identifier}|{group_key}|{msg.date}|{text}"
+    content = (
+        f"{msg.service}|{msg.handle_id}|{msg.chat_identifier}|{group_key}|"
+        f"{int(msg.is_from_me)}|{msg.date}|{text}"
+    )
     return hashlib.sha256(content.encode()).hexdigest()
 
 
