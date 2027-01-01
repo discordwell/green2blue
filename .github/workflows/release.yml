@@ -1,10 +1,11 @@
 name: Release
 
-# A tag builds both downloads and publishes them. Started by hand, it builds and checks them
-# and publishes nothing.
+# A tag builds both downloads and publishes them. Started by hand, or by a push to the branch next,
+# it builds and checks them and publishes nothing.
 on:
   push:
     tags: ['v*']
+    branches: [next]
   workflow_dispatch:
 
 permissions:
