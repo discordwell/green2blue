@@ -103,8 +103,75 @@ _TRUNK_ZERO_COUNTRIES = {
 # Short codes are typically 5-6 digits. Pass them through as-is.
 SHORT_CODE_MAX_LENGTH = 6
 
+# Standard GSM alphanumeric sender IDs are up to 11 chars; Indian DLT headers
+# with operator/category prefixes and suffixes (e.g. "AD-AXISBK-S",
+# "VK-ICICIBANK-S") can run slightly longer. Allow up to 32 chars for carrier
+# variants while rejecting arbitrary long free-form strings.
+ALPHANUMERIC_SENDER_MAX_LENGTH = 32
+
+# Valid alphanumeric SMS sender ID: starts with an ASCII letter or digit,
+# contains only ASCII letters, digits, spaces, dots, hyphens, underscores, or &,
+# and (checked in is_alphanumeric_sender) includes at least one ASCII letter.
+_ALPHANUMERIC_SENDER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._&-]*$")
+
 # Strip all non-digit characters except leading +
 _STRIP_RE = re.compile(r"[^\d+]")
+
+
+def is_alphanumeric_sender(value: str) -> bool:
+    """Return True if value looks like an alphanumeric SMS sender ID.
+
+    Examples that return True:
+        - Indian DLT headers: "AD-AXISBK-S", "AX-IDFCFB-S", "JE-JioPay-S"
+        - Brand sender IDs: "Google", "Paytm", "AMAZON"
+        - Mixed alphanumeric IDs: "AX-611123", "JIO5G", "ICICI1", "2FA-AUTH"
+
+    Examples that return False:
+        - Numeric phone numbers: "+919876543210", "9876543210", "(202) 555-1234"
+        - Short codes: "12345", "56161"
+        - Emails: "user@example.com"
+        - Invalid strings: "", "   ", "+", "---", "+123abc"
+    """
+    if not value:
+        return False
+    stripped = value.strip()
+    if not stripped or len(stripped) > ALPHANUMERIC_SENDER_MAX_LENGTH:
+        return False
+    if not any("A" <= ch <= "Z" or "a" <= ch <= "z" for ch in stripped):
+        return False
+    return bool(_ALPHANUMERIC_SENDER_RE.match(stripped))
+
+
+def normalize_address(address: str, country: str = "US") -> str:
+    """Normalize an SMS/MMS sender or recipient address.
+
+    Alphanumeric sender IDs (e.g., ``AD-AXISBK-S``, ``JE-JioPay-S``,
+    ``Google``, ``AX-611123``) are preserved verbatim (with only leading and
+    trailing whitespace stripped) and are NOT passed through phone-number
+    normalization. Numeric phone numbers and short codes are normalized with
+    :func:`normalize_phone`.
+
+    Args:
+        address: Raw sender or recipient address string.
+        country: ISO 3166-1 alpha-2 country code for national numbers
+                 without a country calling code (default: US).
+
+    Returns:
+        Normalized E.164 phone number, short code, or preserved alphanumeric
+        sender ID.
+
+    Raises:
+        PhoneNormalizationError: If the address is empty or an invalid numeric
+            phone number.
+    """
+    if not address or not address.strip():
+        raise PhoneNormalizationError(f"Empty phone number: {address!r}")
+
+    stripped = address.strip()
+    if is_alphanumeric_sender(stripped):
+        return stripped
+
+    return normalize_phone(stripped, country)
 
 
 def normalize_phone(number: str, country: str = "US") -> str:
@@ -195,6 +262,12 @@ def normalize_phone(number: str, country: str = "US") -> str:
     # 7-digit local numbers (no area code) — common in older messages.
     # We can't infer the area code, so pass through as-is like short codes.
     if calling_code == "1" and len(digits) == 7:
+        return digits
+
+    # Indian extended SMS short codes (e.g., 56161702, 57575711, 59039518,
+    # 59029414): 7-8 digit service/OTP codes that are not E.164 numbers.
+    # Pass them through as-is like 5-6 digit short codes.
+    if country == "IN" and len(digits) in (7, 8) and not digits.startswith("0"):
         return digits
 
     # Nothing worked — give a useful error

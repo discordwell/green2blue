@@ -1422,7 +1422,7 @@ green2blue — Quick Start Guide
 3. CREATE AN iPHONE BACKUP
    Connect your iPhone to your computer with a cable.
    - macOS: Open Finder, select your iPhone, click "Back Up Now"
-   - Windows: Open iTunes, click the phone icon, click "Back Up Now"
+   - Windows: Open Apple Devices (or iTunes), select your iPhone, click "Back Up Now"
 
 4. RUN GREEN2BLUE
    Open Terminal (macOS) or Command Prompt (Windows) and run:
@@ -1434,7 +1434,7 @@ green2blue — Quick Start Guide
 
 5. RESTORE THE BACKUP
    - macOS: In Finder, click "Restore Backup" and select your backup
-   - Windows: In iTunes, click "Restore Backup" and select your backup
+   - Windows: In Apple Devices (or iTunes), click "Restore Backup" and select your backup
 
 6. DONE!
    After the restore completes, open Messages on your iPhone.
@@ -1520,6 +1520,18 @@ def _cmd_inject(args: argparse.Namespace) -> int:
         print(f"Messages parsed:   {result.total_messages_parsed}")
         print(f"Messages injected: {stats.messages_inserted}")
         print(f"Messages skipped:  {stats.messages_skipped + result.skipped_count}")
+        if (
+            result.duplicate_count
+            or result.invalid_address_count
+            or result.unsupported_count
+        ):
+            print(
+                f"  - duplicates:        {result.duplicate_count + stats.messages_skipped}"
+            )
+            print(f"  - invalid addresses: {result.invalid_address_count}")
+            print(f"  - unsupported:       {result.unsupported_count}")
+        if result.alphanumeric_sender_count:
+            print(f"Alphanumeric msgs: {result.alphanumeric_sender_count}")
         print(f"Handles created:   {stats.handles_inserted} (reused: {stats.handles_existing})")
         print(f"Chats created:     {stats.chats_inserted} (reused: {stats.chats_existing})")
         print(f"Attachments:       {stats.attachments_inserted}")
@@ -2464,7 +2476,7 @@ def _cmd_prepare_sync(args: argparse.Namespace) -> int:
             print(f"\nWorkflow for {total_injected} injected messages:")
             print("  1. Disable iCloud Messages on your iPhone")
             print("     Settings > [your name] > iCloud > Messages > toggle OFF")
-            print("  2. Restore this backup via Finder/iTunes")
+            print("  2. Restore this backup via Finder, Apple Devices, or iTunes")
             print("  3. Re-enable iCloud Messages")
             print("     iOS will do a bidirectional merge — uploading local")
             print("     messages to iCloud instead of deleting them.")

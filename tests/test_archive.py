@@ -918,3 +918,21 @@ class TestArchiveBlobStore:
 
         assert result.merge_run_id >= 1
         assert export_zip.exists()
+
+
+class TestAlphanumericArchiveIdentity:
+    def test_mixed_alphanumeric_classified_as_opaque(self):
+        from green2blue.archive.db import detect_address_kind
+        from green2blue.archive.merge import _normalize_identity_hint
+
+        assert detect_address_kind("AD-AXISBK-S") == "opaque"
+        assert detect_address_kind("AX-611123") == "opaque"
+        assert detect_address_kind("JIO5G") == "opaque"
+        assert detect_address_kind("Google") == "opaque"
+        assert detect_address_kind("+919876543210") == "phone"
+        assert detect_address_kind("9876543210") == "phone"
+
+        assert _normalize_identity_hint("AX-611123", "IN") == "opaque:ax-611123"
+        assert _normalize_identity_hint("JIO5G", "IN") == "opaque:jio5g"
+        assert _normalize_identity_hint("AD-AXISBK-S", "IN") == "opaque:ad-axisbk-s"
+        assert _normalize_identity_hint("9876543210", "IN") == "phone:+919876543210"

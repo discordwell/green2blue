@@ -336,10 +336,15 @@ class TestDuplicateDetection:
 
 class TestEdgeCases:
     def test_bad_phone_skipped(self):
-        sms = _make_sms(address="invalid")
+        # Use a genuinely invalid numeric phone number; pure ASCII words like
+        # "invalid" are syntactically valid alphanumeric SMS sender IDs.
+        sms = _make_sms(address="12345678")
         result = convert_messages([sms], country="XX")
         assert len(result.messages) == 0
         assert result.skipped_count == 1
+        assert result.invalid_address_count == 1
+        assert result.duplicate_count == 0
+        assert result.unsupported_count == 0
         assert len(result.warnings) == 1
 
     def test_empty_input(self):
@@ -525,3 +530,134 @@ class TestIMessageService:
         assert msg.service == "iMessage"
         assert msg.ck_sync_state == 1
         assert len(msg.ck_record_id) == 64
+
+
+class TestAlphanumericSenders:
+    def test_indian_bank_and_otp_senders_converted(self):
+        senders = [
+            ("AD-AXISBK-S", "Your A/c XX1234 debited Rs 500"),
+            ("AX-IDFCFB-S", "OTP for login is 482910"),
+            ("JD-AXISBK-S", "Statement generated"),
+            ("JE-JioPay-S", "Payment of Rs 299 received"),
+            ("AD-AIRTEL-S", "Recharge successful"),
+            ("JX-Aramex-S", "Shipment out for delivery"),
+            ("Google", "G-123456 is your Google verification code."),
+            ("AX-611123", "Mixed alphanumeric sender with digits"),
+        ]
+        sms_list = [
+            _make_sms(address=sender, body=body, date=1700000000000 + i * 1000)
+            for i, (sender, body) in enumerate(senders)
+        ]
+        result = convert_messages(sms_list, country="IN")
+
+        assert len(result.messages) == len(senders)
+        assert result.skipped_count == 0
+        assert result.invalid_address_count == 0
+        assert result.alphanumeric_sender_count == len(senders)
+        assert result.warnings == []
+
+        for msg, (sender, body) in zip(result.messages, senders, strict=True):
+            assert msg.handle_id == sender
+            assert msg.chat_identifier == sender
+            assert msg.text == body
+            assert msg.is_from_me is False
+
+        handles_by_id = {h.id: h for h in result.handles}
+        for sender, _ in senders:
+            assert sender in handles_by_id
+            assert handles_by_id[sender].uncanonicalized_id == sender
+            assert handles_by_id[sender].country == ""
+
+        chat_guids = {c.guid for c in result.chats}
+        for sender, _ in senders:
+            assert f"any;-;{sender}" in chat_guids
+
+    def test_mixed_numeric_and_alphanumeric_conversations(self):
+        messages = [
+            _make_sms(address="+919876543210", body="From contact (+91)", date=1700000001000),
+            _make_sms(
+                address="9876543210",
+                body="Reply to contact",
+                date=1700000002000,
+                type_=2,
+            ),
+            _make_sms(address="AD-AXISBK-S", body="Alert 1", date=1700000003000),
+            _make_sms(address="AD-AXISBK-S", body="Alert 2", date=1700000004000),
+            _make_sms(address="Google", body="OTP 1", date=1700000005000),
+            _make_sms(address="+12025551234", body="US friend", date=1700000006000),
+        ]
+        result = convert_messages(messages, country="IN")
+
+        assert len(result.messages) == 6
+        assert result.skipped_count == 0
+        assert result.alphanumeric_sender_count == 3
+
+        # +919876543210 and 9876543210 merge into one handle & chat
+        # AD-AXISBK-S messages share one handle & chat (no duplicates)
+        assert {h.id for h in result.handles} == {
+            "+919876543210",
+            "AD-AXISBK-S",
+            "Google",
+            "+12025551234",
+        }
+        assert len(result.chats) == 4
+        assert result.messages[0].is_from_me is False
+        assert result.messages[1].is_from_me is True
+        assert result.messages[0].chat_identifier == result.messages[1].chat_identifier
+        assert result.messages[2].chat_identifier == result.messages[3].chat_identifier
+
+    def test_alphanumeric_sender_mms(self):
+        mms = _make_mms(
+            addresses=(
+                MMSAddress(address="AD-AXISBK-S", type=137),
+                MMSAddress(address="+919876543210", type=151),
+            ),
+            parts=(MMSPart(content_type="text/plain", text="Your e-statement is ready"),),
+            msg_box=1,
+        )
+        result = convert_messages([mms], country="IN")
+        assert len(result.messages) == 1
+        assert result.skipped_count == 0
+        assert result.messages[0].handle_id == "AD-AXISBK-S"
+        assert result.messages[0].chat_identifier == "AD-AXISBK-S"
+        assert result.handles[0].id == "AD-AXISBK-S"
+        assert result.handles[0].uncanonicalized_id == "AD-AXISBK-S"
+
+    def test_error_and_skip_breakdown(self):
+        valid_dup = _make_sms(address="Google", body="Same", date=1700000000000)
+        invalid_num = _make_sms(address="+123", body="Bad", date=1700000001000)
+        empty_mms = AndroidMMS(date=1700000002, msg_box=1, addresses=(), parts=())
+        result = convert_messages(
+            [valid_dup, valid_dup, invalid_num, empty_mms, "not-a-message"],  # type: ignore[list-item]
+            country="IN",
+        )
+        assert len(result.messages) == 1
+        assert result.alphanumeric_sender_count == 1
+        assert result.duplicate_count == 1
+        assert result.invalid_address_count == 1
+        assert result.unsupported_count == 2
+        assert result.skipped_count == 4
+        assert len(result.warnings) == 2
+
+    def test_indian_extended_short_codes_grouped_without_skipping(self):
+        messages = [
+            _make_sms(address="59039518", body="OTP 1", date=1700000001000),
+            _make_sms(address="57575701", body="OTP 2", date=1700000002000),
+            _make_sms(address="57575711", body="Alert A", date=1700000003000),
+            _make_sms(address="57575711", body="Alert B", date=1700000004000),
+            _make_sms(address="59029414", body="OTP 3", date=1700000005000),
+            _make_sms(address="56161702", body="OTP 4", date=1700000006000),
+        ]
+        result = convert_messages(messages, country="IN")
+        assert len(result.messages) == 6
+        assert result.skipped_count == 0
+        assert result.invalid_address_count == 0
+        assert result.warnings == []
+        assert {h.id for h in result.handles} == {
+            "59039518",
+            "57575701",
+            "57575711",
+            "59029414",
+            "56161702",
+        }
+        assert len(result.chats) == 5

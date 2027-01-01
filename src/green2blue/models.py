@@ -107,10 +107,10 @@ def android_mms_direction(msg_box: int) -> str:
 class iOSHandle:
     """A contact handle in sms.db (handle table)."""
 
-    id: str  # E.164 phone number, e.g., "+12025551234"
-    country: str  # ISO 3166-1 alpha-2, e.g., "us"
+    id: str  # E.164 phone number, short code, or alphanumeric sender ID (e.g., "AD-AXISBK-S")
+    country: str  # ISO 3166-1 alpha-2 (e.g., "us"), or "" for alphanumeric sender IDs
     service: str  # "SMS" or "iMessage"
-    uncanonicalized_id: str | None = None  # Original unsanitized number
+    uncanonicalized_id: str | None = None  # Original unsanitized number or sender ID
 
 
 class InjectionMode(Enum):
@@ -151,7 +151,7 @@ class iOSChat:
 
     guid: str  # e.g., "any;-;+12025551234" or "any;-;chat<hash>"
     style: int  # 45=1:1, 43=group
-    chat_identifier: str  # E.164 for 1:1, comma-separated for group
+    chat_identifier: str  # E.164 / sender ID for 1:1, opaque chat<num> for group
     service_name: str  # "SMS" or "iMessage"
     participants: tuple[str, ...] = ()  # Chat members for group chats
     display_name: str = ""  # User-visible group name, empty for 1:1
@@ -181,7 +181,7 @@ class iOSMessage:
 
     guid: str  # UUID, e.g., "green2blue:<uuid>"
     text: str | None  # Message body, including leading attachment placeholders
-    handle_id: str  # E.164 phone of the sender/recipient handle
+    handle_id: str  # E.164 phone, short code, or alphanumeric sender ID of the handle
     date: int  # CoreData timestamp in nanoseconds
     date_read: int  # CoreData timestamp in nanoseconds, 0 if unread
     date_delivered: int  # CoreData timestamp in nanoseconds
@@ -290,4 +290,8 @@ class ConversionResult:
     handles: list[iOSHandle] = field(default_factory=list)
     chats: list[iOSChat] = field(default_factory=list)
     skipped_count: int = 0
+    duplicate_count: int = 0
+    invalid_address_count: int = 0
+    unsupported_count: int = 0
+    alphanumeric_sender_count: int = 0
     warnings: list[str] = field(default_factory=list)

@@ -77,6 +77,10 @@ class PipelineResult:
     total_attachments_copied: int = 0
     conversion_warnings: list[str] = field(default_factory=list)
     skipped_count: int = 0
+    duplicate_count: int = 0
+    invalid_address_count: int = 0
+    unsupported_count: int = 0
+    alphanumeric_sender_count: int = 0
 
 
 def _emit_progress(
@@ -253,12 +257,22 @@ def run_pipeline(
         )
         result.conversion_warnings = conversion.warnings
         result.skipped_count = conversion.skipped_count
+        result.duplicate_count = conversion.duplicate_count
+        result.invalid_address_count = conversion.invalid_address_count
+        result.unsupported_count = conversion.unsupported_count
+        result.alphanumeric_sender_count = conversion.alphanumeric_sender_count
         logger.info(
-            "Converted: %d messages, %d handles, %d chats (%d skipped)",
+            "Converted: %d messages, %d handles, %d chats "
+            "(%d skipped: %d duplicates, %d invalid addresses, %d unsupported; "
+            "%d alphanumeric sender messages)",
             len(conversion.messages),
             len(conversion.handles),
             len(conversion.chats),
             conversion.skipped_count,
+            conversion.duplicate_count,
+            conversion.invalid_address_count,
+            conversion.unsupported_count,
+            conversion.alphanumeric_sender_count,
         )
         result.total_attachments_expected = (
             sum(len(msg.attachments) for msg in conversion.messages)
@@ -684,12 +698,22 @@ def _run_encrypted_pipeline(
             )
             result.conversion_warnings = conversion.warnings
             result.skipped_count = conversion.skipped_count
+            result.duplicate_count = conversion.duplicate_count
+            result.invalid_address_count = conversion.invalid_address_count
+            result.unsupported_count = conversion.unsupported_count
+            result.alphanumeric_sender_count = conversion.alphanumeric_sender_count
             logger.info(
-                "Converted: %d messages, %d handles, %d chats (%d skipped)",
+                "Converted: %d messages, %d handles, %d chats "
+                "(%d skipped: %d duplicates, %d invalid addresses, %d unsupported; "
+                "%d alphanumeric sender messages)",
                 len(conversion.messages),
                 len(conversion.handles),
                 len(conversion.chats),
                 conversion.skipped_count,
+                conversion.duplicate_count,
+                conversion.invalid_address_count,
+                conversion.unsupported_count,
+                conversion.alphanumeric_sender_count,
             )
             result.total_attachments_expected = (
                 sum(len(msg.attachments) for msg in conversion.messages)

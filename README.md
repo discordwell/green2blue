@@ -16,7 +16,7 @@ Email it, AirDrop it, USB it, cloud it — whatever works.
 
 ### 3. Make an encrypted iPhone backup
 
-Connect your iPhone. Open **Finder** (macOS) or **iTunes** (Windows). Turn on **"Encrypt local backup"**, then click **"Back Up Now"**.
+Connect your iPhone. Open **Finder** (macOS), **Apple Devices** (Windows 10/11), or **iTunes** (older Windows). Turn on **"Encrypt local backup"**, then click **"Back Up Now"**.
 
 > Encrypted backups are required — iOS won't restore messages from unencrypted ones.
 
@@ -47,7 +47,7 @@ green2blue inject export.zip
 
 ### 6. Restore the backup
 
-Back in Finder/iTunes, click **"Restore Backup"** and pick your backup. Done.
+Back in Finder, Apple Devices, or iTunes, click **"Restore Backup"** and pick your backup. Done.
 
 ---
 
@@ -86,13 +86,13 @@ green2blue inject export.zip --dry-run
 
 **"Windows Defender SmartScreen"** — Click "More info", then "Run anyway".
 
-**"No iPhone backups found"** — Create a backup first. Finder on macOS, iTunes on Windows.
+**"No iPhone backups found"** — Create a backup first. Finder on macOS, or Apple Devices / iTunes on Windows.
 
-**"Wrong password"** — This is your *local backup password* from Finder/iTunes, not your Apple ID. Interactive commands will prompt for it when needed.
+**"Wrong password"** — This is your *local backup password* from Finder, Apple Devices, or iTunes, not your Apple ID. Interactive commands will prompt for it when needed.
 
 **Messages disappear after restore** — iCloud Messages is wiping them. Re-run with `--disable-icloud-sync`, or don't sign into iCloud Messages right after restore.
 
-**Non-US phone numbers** — The wizard infers obvious international prefixes and many local number formats. If it guesses wrong, use `--country GB` (or whatever).
+**Non-US phone numbers & sender IDs** — The wizard infers obvious international prefixes and many local number formats, and preserves alphanumeric SMS sender IDs (such as `AD-AXISBK-S`, `JE-JioPay-S`, and `Google`) verbatim. With `--country IN`, Indian 7–8 digit extended SMS short codes (such as `56161702` and `57575711`) are also passed through as-is. If the wizard guesses the wrong country for bare national numbers, use `--country IN`, `--country GB`, etc.
 
 ## CLI Reference
 
