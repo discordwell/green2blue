@@ -232,7 +232,7 @@ def undo_points(backup_path: Path | None = None) -> list[UndoPoint]:
             )
         except (OSError, ValueError, KeyError):
             continue
-        if backup_path not in (None, point.backup_path):
+        if backup_path is not None and not _same_folder(backup_path, point.backup_path):
             # Finder's "Archive" renames a backup. It is still the same if its files are.
             if point.backup_path.exists() or point.state != "done":
                 continue
@@ -241,6 +241,14 @@ def undo_points(backup_path: Path | None = None) -> list[UndoPoint]:
                 continue
         points.append(point)
     return points
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    """Also when one path goes through a link, as with backups kept on another disk."""
+    try:
+        return a == b or a.samefile(b)
+    except OSError:
+        return False
 
 
 def last_run(backup_path: Path) -> UndoPoint | None:

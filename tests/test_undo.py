@@ -52,6 +52,22 @@ def test_undo_after_a_finished_run(export, phone):
     assert undo.last_run(backup) is None
 
 
+def test_a_backup_folder_behind_a_link_is_known_again(export, tmp_path):
+    """Many people keep their backups on another disk, behind a link in the usual place."""
+    disk, usual = tmp_path / "other disk", tmp_path / "MobileSync"
+    backup = make_iphone_backup(disk, password="demo", messages=5)
+    before = _contents(backup)
+    try:
+        usual.symlink_to(disk, target_is_directory=True)
+    except OSError:
+        pytest.skip("this computer makes no links")
+    run_pipeline(export[0], str(usual / backup.name), password="demo")
+    assert _contents(backup) != before
+
+    undo.last_run(usual / backup.name).undo()
+    assert _contents(backup) == before
+
+
 def test_every_line_is_accounted_for(export, phone):
     backup, password, _ = phone
     path, tally = export
